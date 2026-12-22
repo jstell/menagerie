@@ -195,7 +195,7 @@
   <table id="endtable"></table>
   <button class="btn alt" data-act="again">Go again</button><button class="btn" data-act="pick">Pick another kid</button></div></div>
 
-<script src="three.min.js?v=6a2bf04"></script>
+<script src="three.min.js?v=9a59d10"></script>
 <script>
 'use strict';
 // =============================================================================
@@ -234,9 +234,9 @@ const saved = { get(k, d) { try { const v = localStorage.getItem('swingset.' + k
                 set(k, v) { try { localStorage.setItem('swingset.' + k, JSON.stringify(v)); } catch {} } };
 
 // =============================================================================
-// SOUND: everything synthesized
+// SOUND: recorded clips from sounds/ (made by tools/make_sounds.py), with a synthesized stand-in for any that is missing
 // =============================================================================
-let AC = null, master = null, whooshG, whooshF, scuffG, muted = false;
+let AC = null, master = null, whooshG, whooshF, scuffG, scuffS, muted = false;
 function audioInit() {
   if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
   AC = new (window.AudioContext || window.webkitAudioContext)();
@@ -248,10 +248,48 @@ function audioInit() {
     const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
     const g = AC.createGain(); g.gain.value = 0;
     s.connect(f).connect(g).connect(master); s.start();
-    return [g, f];
+    return [g, f, s];
   };
   [whooshG, whooshF] = loop('bandpass', 500, 0.6);
-  [scuffG] = loop('bandpass', 900, 1.2);
+  [scuffG, , scuffS] = loop('bandpass', 900, 1.2);
+  loadClips();
+}
+const clips = {}, ambG = {};
+async function loadClips() {
+  const lists = await Promise.all(['sounds', 'voices'].map(f => fetch(assetUrl(`sounds/${f}.json`)).then(r => r.ok ? r.json() : {}).catch(() => ({}))));
+  await Promise.all(lists.flatMap(l => Object.values(l)).flatMap(c => c.files.map(async file => {
+    const name = file.replace(/-\d+\.mp3$/, '');   // bark-2.mp3 is a bark; bruno/jump-1.mp3 is something Bruno says
+    try {
+      const res = await fetch(assetUrl('sounds/' + file)); if (!res.ok) throw new Error(res.status);
+      const buf = await AC.decodeAudioData(await res.arrayBuffer());
+      (clips[name] ??= { gain: c.gain, bufs: [], last: -1 }).bufs.push(buf);
+    } catch (e) { console.warn('sound did not load', file, e); }
+  })));
+  const loop = (name, out) => { const s = AC.createBufferSource(); s.buffer = clips[name].bufs[0]; s.loop = true; s.connect(out); s.start(); };
+  if (clips.drag) { scuffS.stop(); const g = AC.createGain(); g.gain.value = clips.drag.gain * 3; g.connect(scuffG); loop('drag', g); }
+  for (const name of ['park_day', 'park_dusk']) if (clips[name]) { const g = ambG[name] = AC.createGain(); g.gain.value = 0; g.connect(master); loop(name, g); }
+}
+// play a recorded clip, never the same take twice running; false if there isn't one
+function clip(name, v = 1, vary = 0.06) {
+  const c = clips[name]; if (!c) return false;
+  if (muted || v < 0.05) return true;
+  const n = c.bufs.length; let i = Math.floor(Math.random() * n); if (i === c.last) i = (i + 1) % n; c.last = i;
+  const s = AC.createBufferSource(), g = AC.createGain();
+  s.buffer = c.bufs[i]; s.playbackRate.value = 1 + (Math.random() * 2 - 1) * vary; g.gain.value = c.gain * Math.min(v, 1.3);
+  s.connect(g).connect(master); s.start(); return s;
+}
+// a kid says a line, cutting off whatever they were saying; false if it isn't recorded
+const talking = {};
+function say(who, line, v = 1) {
+  if (!clips[who + '/' + line]) return false;
+  try { talking[who]?.stop?.(); } catch {}
+  talking[who] = clip(who + '/' + line, v, 0.015); return true;
+}
+const lineKey = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// the park itself: birds and leaves by day, crickets as it gets dark
+function stepAmbience(dt) {
+  const k = state === 'select' ? 0 : smooth(0.5, 0.95, clockT), on = state === 'pause' ? 0.4 : 1;
+  for (const [name, x] of [['park_day', 1 - k], ['park_dusk', k]]) if (ambG[name]) ambG[name].gain.value = damp(ambG[name].gain.value, clips[name].gain * x * on, 1.5, dt);
 }
 function tone(f, dur, type = 'sine', f2 = f, vol = 0.2, delay = 0) {
   if (!AC || muted) return;
@@ -269,7 +307,7 @@ function hiss(dur, vol, freq, type = 'lowpass', delay = 0) {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(f).connect(g).connect(master); s.start(t);
 }
-const sfx = {
+const synth = {
   squeak(v) { if (v < 0.05) return; const p = 1 + (Math.random() - 0.5) * 0.08;
     tone(1250 * p, 0.16, 'triangle', 1650 * p, 0.05 * v); tone(1900 * p, 0.12, 'sine', 2300 * p, 0.025 * v, 0.02); },
   clank(v) { [523, 1187, 1873, 2650, 3311].forEach((f, i) => tone(f * (0.97 + Math.random() * 0.06), 0.45 - i * 0.05, 'triangle', f * 0.98, 0.09 * v / (i + 1)));
@@ -302,6 +340,7 @@ const sfx = {
   whip() { hiss(0.2, 0.18, 2500, 'bandpass'); },
   lights() { tone(120, 1.2, 'sawtooth', 120, 0.025); tone(240, 1.2, 'sine', 240, 0.03); hiss(0.05, 0.2, 3000, 'highpass'); },
 };
+const sfx = Object.fromEntries(Object.entries(synth).map(([name, f]) => [name, x => { if (!clip(name, x)) f(x); }]));
 
 // =============================================================================
 // GLB LOADER: a small one, enough for the kids (skins, PBR materials, WebP textures)
@@ -322,9 +361,10 @@ async function fetchBytes(url, onProgress) {
   return out;
 }
 // the deploy stamps this with the commit, so browsers fetch fresh models after an update
-const ASSET_V = '6a2bf04';
+const ASSET_V = '9a59d10';
+const assetUrl = url => ASSET_V === 'dev' ? url : `${url}?v=${ASSET_V}`;
 async function loadGLB(url, onProgress = () => {}) {
-  const bytes = await fetchBytes(ASSET_V === 'dev' ? url : `${url}?v=${ASSET_V}`, onProgress), buf = bytes.buffer, dv = new DataView(buf);
+  const bytes = await fetchBytes(assetUrl(url), onProgress), buf = bytes.buffer, dv = new DataView(buf);
   if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('not a GLB');
   let off = 12, j = null, bin = null;
   while (off < bytes.byteLength) {
@@ -1978,7 +2018,7 @@ function footDirt(toeW, B, vFoot, dt, first) {
   }
   if (first && sp > 0.6) {
     puff(toeW.clone().setY(0.03), 10 + Math.round(Math.min(sp, 6) * 3), 0.7, 0.45, base, 3.5);
-    hiss(0.18, Math.min(0.28, sp * 0.07), 1800); tone(90, 0.08, 'triangle', 60, Math.min(0.2, sp * 0.05));
+    if (!clip('scuff', Math.min(1, sp * 0.25))) { hiss(0.18, Math.min(0.28, sp * 0.07), 1800); tone(90, 0.08, 'triangle', 60, Math.min(0.2, sp * 0.05)); }
     shake = Math.max(shake, Math.min(0.25, sp * 0.06));
   }
   // scuff marks: darken the dirt under each foot
@@ -2243,6 +2283,7 @@ function jump(fall = false) {
   player.mode = 'air';
   // the empty seat kicks back
   const sw = swings[ME]; sw.th = player.th; sw.w = player.w - (fall ? 0 : 1.2); sw.psi = player.psi; sw.psiDot = player.psiDot * 0.5;
+  if (fall) { if (state === 'play' && !bullyHasSwing()) say(player.crew.id, 'whoa'); } else if (Math.random() < 0.7) say(player.crew.id, 'jump');
   if (!fall) { sfx.whip(); tone(220, 0.25, 'triangle', 440, 0.05); }
   chainFx[ME].cool = 0; rattleChains(ME, 0.8); chainKick(ME, -player.w * 0.2, (Math.random() - 0.5) * 0.5, 1);   // the chains whip when the weight comes off
   stats.jumps++;
@@ -2261,7 +2302,7 @@ function stepAir(dt) {
   if (sp) { a.yawRate = damp(a.yawRate, sp * (7 + 1.3 * st.spin), 9, dt); a.spinIn = 1; }
   if (live && tapped('KeyE') && (a.clickT < 0 || a.clickT > 0.18)) a.clickT = 0;
   if (a.clickHold) a.clickT = 0.07;
-  if (a.clickT >= 0) { const was = a.clickT; a.clickT += dt; if (was < 0.14 && a.clickT >= 0.14) { a.clicks++; tone(2600, 0.04, 'square', 1800, 0.05); hiss(0.03, 0.12, 3500, 'bandpass'); trickAdd(a, a.clicks > 1 ? `HEEL CLICK ×${a.clicks}` : 'HEEL CLICK', 'click'); } if (a.clickT > 0.2) a.clickT = -1; }
+  if (a.clickT >= 0) { const was = a.clickT; a.clickT += dt; if (was < 0.14 && a.clickT >= 0.14) { a.clicks++; if (!clip('heelclick')) { tone(2600, 0.04, 'square', 1800, 0.05); hiss(0.03, 0.12, 3500, 'bandpass'); } trickAdd(a, a.clicks > 1 ? `HEEL CLICK ×${a.clicks}` : 'HEEL CLICK', 'click'); } if (a.clickT > 0.2) a.clickT = -1; }
   if (a.star > 0.6) { a.starT += dt; if (a.starT > 0.1 && !a.tricks.some(t => t.key === 'star')) trickAdd(a, 'STARFISH', 'star'); }
   if (a.sup > 0.6) { a.supT += dt; if (a.supT > 0.1 && !a.tricks.some(t => t.key === 'sup')) trickAdd(a, 'SUPERMAN', 'sup'); }
   const I = lerp(1, 0.42, a.tuck);
@@ -2363,8 +2404,8 @@ function land(onFeet) {
   else { crowdReact('ooh'); setTimeout(() => { if (player.mode === 'landed') crowdReact('laugh', 0.8); }, 900); }
   if (result === 'stuck' || result === 'stumble') {
     if (dist > stats.best) { stats.best = dist; flag.position.set(SWING_X[ME] + 0.6, 0, dist + 0.25); flag.visible = true; if (dist > allBest) { allBest = dist; saved.set('best', dist); } }
-    sfx.thud(0.6); sfx.cheer();
-  } else { sfx.thud(1); setTimeout(sfx.boo, 150); }
+    sfx.thud(0.6); sfx.cheer(); if (player.crew) setTimeout(() => say(player.crew.id, 'land'), 350);
+  } else { sfx.thud(1); setTimeout(sfx.boo, 150); setTimeout(() => say(player.crew.id, 'ow'), 250); }
   stats.longest = Math.max(stats.longest, dist);
   if (squirt.kid && squirt.state !== 'away' && squirt.state !== 'cry' && Math.hypot(a.com.x - squirt.pos.x, a.com.z - squirt.pos.z) < 0.45)
     setTimeout(() => squirtKnock(new V3(a.vel.x, 0, a.vel.z), 2, true, 'YOU LANDED ON SQUIRT!'), 50);
@@ -2419,7 +2460,7 @@ function collideSwings(dt) {
       if (vIn > 0) { if (vIn > hit) { hit = vIn; hitN = nz; } sw.w *= -0.25; }
     }
     if (hit > 0.35) chainKick(i, -Math.sign(hitN) * hit * 0.08, (Math.random() - 0.5) * hit * 0.1, hit * 0.4);
-    if (hit > 0.35 && thumpCool <= 0) { thumpCool = 0.25; rattleChains(i, Math.min(1, hit * 0.35)); tone(130, 0.12, 'sine', 70, Math.min(0.35, hit * 0.15)); hiss(0.05, Math.min(0.2, hit * 0.08), 900); }
+    if (hit > 0.35 && thumpCool <= 0) { thumpCool = 0.25; rattleChains(i, Math.min(1, hit * 0.35)); if (!clip('bump', Math.min(1, hit * 0.4))) { tone(130, 0.12, 'sine', 70, Math.min(0.35, hit * 0.15)); hiss(0.05, Math.min(0.2, hit * 0.08), 900); } }
     // a seat swinging hard into a kid who is standing knocks them over
     if (who === 'bruno') continue;
     if (who === 'squirt') { if (hit > 1.5 && squirt.state !== 'cry') squirtKnock(new V3(0, 0, Math.sign(hitN)), hit, false); continue; }
@@ -2457,13 +2498,13 @@ function squirtStart() {
   Object.assign(s, { state: 'walk', t: 0, kicked: false, inZone: false, risky: false, walk: 1, prevMine: null });
   if (location.hash.includes('stare')) { s.z = 1.25; s.pos.z = 1.25; s.stopAt = SWING_X[ME]; s.stopFor = 30; }   // test
   s.kid.holder.visible = true; s.kid.headP = null; s.kid.tails.forEach(t => t.tip = null);
-  tick('Uh oh. A little kid!', '#ffd6a5'); sfx.hey();
+  tick('Uh oh. A little kid!', '#ffd6a5'); if (!say('squirt', 'hi', 0.8)) sfx.hey();
 }
 function squirtKnock(n, v, penalty, msg) {
   const s = squirt;
   s.state = 'cry'; s.t = 0; s.kicked = true; s.inZone = false;
   s.fallV.set(n.x, 0, n.z); if (s.fallV.lengthSq() < 1e-6) s.fallV.set(0, 0, 1); s.fallV.normalize().multiplyScalar(Math.min(1.5, 0.4 + v * 0.35));
-  sfx.thud(0.8); setTimeout(sfx.cry, 250); shake = Math.max(shake, 0.6);
+  sfx.thud(0.8); setTimeout(() => { talking.squirt?.stop?.(); sfx.cry(); }, 250); setTimeout(() => { if (s.state === 'cry' || s.state === 'run') say('squirt', 'mom'); }, 2700); shake = Math.max(shake, 0.6);
   puff(s.pos.clone().setY(0.05), 16, 1, 0.5);
   if (penalty) { crowdReact('gasp'); setTimeout(() => crowdReact('boo', 0.7), 700); stats.points = Math.max(0, stats.points - 200); stats.kicks++; pop(msg || 'YOU KICKED SQUIRT!', '−200 · she\'s telling Mom'); }
   else pop('BONK!', 'poor Squirt');
@@ -2474,7 +2515,7 @@ function stepSquirt(dt) {
   if (s.state === 'away') { s.next -= dt; if (s.next <= 0 && (player.mode === 'seated' || player.mode === 'slack')) squirtStart(); return; }
   if (s.state === 'walk' || s.state === 'run') {
     const speed = s.state === 'run' ? 1.25 : 0.5;
-    if (s.state === 'walk' && s.stopAt !== null && s.dir * (s.pos.x - s.stopAt) >= 0) { s.state = 'stare'; s.t = 0; s.stopAt = null; }
+    if (s.state === 'walk' && s.stopAt !== null && s.dir * (s.pos.x - s.stopAt) >= 0) { s.state = 'stare'; s.t = 0; s.stopAt = null; say('squirt', 'stare'); }
     else { s.pos.x += s.dir * speed * dt; s.phase += dt * speed / 0.17 * Math.PI; }
     if (Math.abs(s.pos.x - SWING_X[ME]) > 6.6) { squirtReset(); return; }
   } else if (s.state === 'stare') { if (s.t > s.stopFor) { s.state = 'walk'; s.t = 0; } }
@@ -2488,7 +2529,7 @@ function stepSquirt(dt) {
   if (inZone && s.state !== 'cry' && !s.kicked) { s.inZone = true; if ((player.mode === 'seated' || player.mode === 'slack') && player.amp > 0.3) s.risky = true; }
   else if (s.inZone && !inZone) {
     s.inZone = false;
-    if (s.risky && !s.kicked && (player.mode === 'seated' || player.mode === 'slack')) { stats.points += 50; stats.phews++; tick('PHEW! +50', '#9ef0e6'); sfx.phew(); crowdReact('clap', 0.6); }
+    if (s.risky && !s.kicked && (player.mode === 'seated' || player.mode === 'slack')) { stats.points += 50; stats.phews++; tick('PHEW! +50', '#9ef0e6'); sfx.phew(); setTimeout(() => { if (s.state === 'walk') say('squirt', 'safe'); }, 700); crowdReact('clap', 0.6); }
     s.risky = false;
   }
 }
@@ -2571,7 +2612,7 @@ function squirtContacts(dt) {
   });
   if (!touching || best <= 0.05) return;
   if (best > 0.9 && s.state !== 'cry') squirtKnock(bn, best, true);
-  else if (s.state !== 'cry' && s.heyCool <= 0) { tick('"HEY!"', '#ffd6a5'); sfx.hey(); s.heyCool = 2; if (s.state === 'walk') { s.state = 'stare'; s.t = 0; s.stopFor = 1.5; } }
+  else if (s.state !== 'cry' && s.heyCool <= 0) { tick('"HEY!"', '#ffd6a5'); if (!say('squirt', 'hey')) sfx.hey(); s.heyCool = 2; if (s.state === 'walk') { s.state = 'stare'; s.t = 0; s.stopFor = 1.5; } }
   if (player.mode === 'seated') player.H *= -0.15;          // the swing stops against her (and loses its height)
 }
 
@@ -2581,10 +2622,16 @@ function squirtContacts(dt) {
 const bully = { kid: null, crew: null, loading: false, state: 'away', t: 0, at: 0, visits: 0, side: 1,
   pos: new V3(), path: [], speed: 0.9, phase: 0, walk: 0, patience: 1, slow: 0, tauntT: 2, taunt: 0,
   rider: { mode: 'seated', th: 0, psi: 0, pose: { ...POSES.tuck }, twisting: 0, slack: null }, rideT: 0, rideA: 0, ridePh: 0 };
-const TAUNTS = ['"My turn, dweeb."', '"Get off MY swing."', '"You swing like a baby."', '"I\'m counting to ten…"', '"Move it or lose it."', '"Nice swing. Mine now."'];
+const TAUNTS = ['My turn, dweeb.', 'Get off MY swing.', 'You swing like a baby.', 'I\'m counting to ten…', 'Move it or lose it.', 'Nice swing. Mine now.'];
 const bullyHasSwing = () => ['grab', 'catch', 'ride'].includes(bully.state);
+// the bully says a line: on screen, and out loud
+function bullySay(line, otherwise) {
+  tick(`"${line}"`, '#ffb3b3');
+  if (!say(bully.crew.id, lineKey(line), nearCam(bullyRiding() ? seats[ME].position : bully.pos))) otherwise?.();
+}
 const bullyRiding = () => bully.state === 'ride';
-const BULLY_Z = 0.62;                                     // he walks in along a line clear of the other swings' seats
+const BULLY_Z = 0.62;                                     // between the swings he keeps to a line clear of the other seats
+const BULLY_OUT = 1.7;                                     // and he comes and goes around the front of the frame's legs
 async function loadBully() {
   const id = player.crew?.id === 'bruno' ? 'rip' : 'bruno', crew = CREW.find(c => c.id === id);
   if ((bully.kid && bully.crew === crew) || bully.loading || location.protocol === 'file:') return;
@@ -2602,15 +2649,15 @@ function bullyStart() {
   const b = bully, sx = SWING_X[ME];
   b.side = rnd() < 0.5 ? 1 : -1;
   b.spot = new V3(sx + b.side * 0.74, 0, 0.12);
-  b.pos.set(sx + b.side * 6.5, 0, BULLY_Z);
+  b.pos.set(sx + b.side * 6.5, 0, BULLY_OUT);
   Object.assign(b, { patience: 1, slow: 0, tauntT: 1.5, visits: b.visits + 1 });
   b.kid.holder.visible = true; b.kid.headP = null; b.kid.tails.forEach(t => t.tip = null);
-  bullyWalk([new V3(sx + b.side * 0.74, 0, BULLY_Z), b.spot.clone()], 0.95, 'wait');
-  tick(`${b.crew.name} is coming…`, '#ffb3b3'); sfx.taunt(); setTimeout(() => crowdReact('boo'), 1200);
+  bullyWalk([new V3(sx + b.side * 2, 0, BULLY_OUT), new V3(sx + b.side * 0.74, 0, BULLY_Z), b.spot.clone()], 0.95, 'wait');
+  tick(`${b.crew.name} is coming…`, '#ffb3b3'); if (!say(b.crew.id, 'coming', 0.8)) sfx.taunt(); setTimeout(() => crowdReact('boo'), 1200);
 }
 function bullyLeave(from) {
   const b = bully, sx = SWING_X[ME];
-  bullyWalk([new V3(sx + b.side * 0.74, 0, Math.max(from.z, BULLY_Z)), new V3(sx + b.side * 0.74, 0, BULLY_Z), new V3(sx + b.side * 6.8, 0, BULLY_Z)], 1.0, 'gone');
+  bullyWalk([new V3(sx + b.side * 0.74, 0, Math.max(from.z, BULLY_Z)), new V3(sx + b.side * 2, 0, BULLY_OUT), new V3(sx + b.side * 6.8, 0, BULLY_OUT)], 1.0, 'gone');
 }
 function bullyNext() {
   bully.state = 'away'; if (bully.kid) bully.kid.holder.visible = false;
@@ -2648,15 +2695,15 @@ function stepBully(dt) {
     if (player.amp > 0.62) b.patience -= dt / 11;
     if (player.amp < 0.42) b.slow += dt; else b.slow = Math.max(0, b.slow - dt * 0.5);
     b.tauntT -= dt;
-    if (b.tauntT <= 0) { b.tauntT = 3.2 + rnd() * 1.5; b.taunt = 0.9; tick(TAUNTS[Math.floor(rnd() * TAUNTS.length)], '#ffb3b3'); sfx.taunt(); }
+    if (b.tauntT <= 0) { b.tauntT = 3.2 + rnd() * 1.5; b.taunt = 0.9; bullySay(TAUNTS[Math.floor(rnd() * TAUNTS.length)], sfx.taunt); }
     b.taunt = Math.max(0, b.taunt - dt);
     if (b.patience <= 0) {
       stats.points += 100; stats.bullies++; pop(`${b.crew.name} GAVE UP!`, 'you kept your swing · +100'); sfx.cheer(); crowdReact('cheer', 1.3);
-      tick('"Whatever. This swing is for babies."', '#ffb3b3'); bullyLeave(b.pos);
+      bullySay('Whatever. This swing is for babies.'); bullyLeave(b.pos);
     } else if (b.slow > 1.5 && Math.abs(player.th) < 0.35) bullyWalk([new V3(sx + b.side * 0.32, 0, 0.12)], 2.0, 'grab');
   } else if (b.state === 'grab') {
     // he grabs the chains: if you're still on, you're shoved off
-    if (seated) { dumpPlayer(); pop(`${b.crew.name} TOOK YOUR SWING!`, 'wait your turn…'); sfx.boo(); }
+    if (seated) { dumpPlayer(); setTimeout(() => say(player.crew.id, 'shoved'), 500); pop(`${b.crew.name} TOOK YOUR SWING!`, 'wait your turn…'); sfx.boo(); }
     b.state = 'catch'; b.t = 0;
   } else if (b.state === 'catch') {
     const sw = swings[ME]; sw.w *= Math.exp(-7 * dt); sw.th *= Math.exp(-5 * dt);
@@ -2671,13 +2718,13 @@ function stepBully(dt) {
     const tgt = w > 0 ? POSES.extend : POSES.tuck;
     for (const k of ['lean', 'thigh', 'knee']) r.pose[k] = damp(r.pose[k], tgt[k], 6, dt);
     const sw = swings[ME]; sw.th = r.th; sw.w = w; sw.psi = 0; sw.psiDot = 0;
-    if (b.rideT > 3 && rnd() < dt * 0.25) { tick(['"Wheee! Ha-HA!"', '"Watch THIS, losers."', '"Best. Swing. Ever."'][Math.floor(rnd() * 3)], '#ffb3b3'); sfx.laugh(); }
+    if (b.rideT > 3 && rnd() < dt * 0.25) { bullySay(['Wheee! Ha-HA!', 'Watch THIS, losers.', 'Best. Swing. Ever.'][Math.floor(rnd() * 3)], sfx.laugh); }
     if (leaving && b.rideA < 0.35 && Math.abs(r.th) < 0.05 && w > 0) {
       // hop off forward
       const B = swingBasis(r.th, 0), seat = new V3(sx, PIV_Y, 0).addScaledVector(B.u, -CHAIN);
       b.pos.set(sx, 0, seat.z + 0.32); sw.w = w * 0.6;
       chainFx[ME].cool = 0; rattleChains(ME, 0.6); chainKick(ME, -0.1, 0.1, 0.6);
-      tick(`"Fine. Have your dumb swing."`, '#ffb3b3'); bullyLeave(b.pos);
+      bullySay('Fine. Have your dumb swing.'); bullyLeave(b.pos);
     }
   }
 }
@@ -2764,8 +2811,8 @@ function bullyContacts(dt) {
       chainKick(ME, 0, (Math.random() - 0.5) * 0.3, 0.4);
       if (closing > 1.2 && bruCool <= 0) {
         bruCool = 1.2; b.shove = nh.clone().multiplyScalar(-Math.min(1.6, closing * 0.7)); b.patience = Math.min(1, b.patience + 0.25);
-        tick('"OW! You\'re dead meat!"', '#ffb3b3'); sfx.thud(0.5); sfx.taunt();
-      } else if (bruCool <= 0) { bruCool = 1.6; tick('"Watch it!"', '#ffb3b3'); tone(140, 0.1, 'sine', 80, 0.12); }
+        sfx.thud(0.5); bullySay('OW! You\'re dead meat!', sfx.taunt);
+      } else if (bruCool <= 0) { bruCool = 1.6; bullySay('Watch it!'); if (!clip('bump', 0.6)) tone(140, 0.1, 'sine', 80, 0.12); }
     }
     b.pos.addScaledVector(nh, -Math.min(pen, 0.05));
   } else if (riding) {
@@ -2780,7 +2827,7 @@ function bullyContacts(dt) {
           pop('BONK!', `${b.crew.name} swung right into you`); sfx.boo();
         }
       } else if (player.mode === 'air') player.air.vel.addScaledVector(nh, -Math.min(0, player.air.vel.dot(nh)) * 1.4 + closing * 0.5);
-      if (bruCool <= 0) { bruCool = 0.6; sfx.thud(Math.min(1, closing * 0.4)); rattleChains(ME, 0.6); shake = Math.max(shake, 0.35); if (Math.random() < 0.5) tick('"Outta my way!"', '#ffb3b3'); }
+      if (bruCool <= 0) { bruCool = 0.6; sfx.thud(Math.min(1, closing * 0.4)); rattleChains(ME, 0.6); shake = Math.max(shake, 0.35); if (Math.random() < 0.5) bullySay('Outta my way!'); }
     }
     if (player.mode === 'landed') player.land.com.addScaledVector(nh, pen);
     else if (player.mode === 'air') player.air.com.addScaledVector(nh, pen);
@@ -2789,7 +2836,7 @@ function bullyContacts(dt) {
     if (player.mode === 'air' && closing > 0.3) {
       player.air.vel.addScaledVector(nh, -Math.min(0, player.air.vel.dot(nh)) * 1.3);
       b.shove = nh.clone().multiplyScalar(-Math.min(1.5, closing * 0.5));
-      if (bruCool <= 0) { bruCool = 1.2; tick('"Hey! Watch it, dork!"', '#ffb3b3'); sfx.thud(0.6); }
+      if (bruCool <= 0) { bruCool = 1.2; bullySay('Hey! Watch it, dork!'); sfx.thud(0.6); }
     }
     b.pos.addScaledVector(nh, -pen);
     if (b.state === 'walk' && b.path.length) {                // slide around rather than push into you
@@ -2826,11 +2873,11 @@ function walkers() {
   return out;
 }
 const nearCam = p => clamp(1.15 - camera.position.distanceTo(p) / 35, 0.12, 1);
-function bark(v = 1) { tone(400, 0.1, 'sawtooth', 220, 0.07 * v); hiss(0.08, 0.09 * v, 900, 'bandpass'); tone(640, 0.05, 'square', 320, 0.022 * v); }
-function yelp() { tone(950, 0.16, 'triangle', 1500, 0.05); tone(1450, 0.22, 'triangle', 800, 0.04, 0.14); }
-function chirp(v = 1) { const f = 2900 + Math.random() * 1500; tone(f, 0.05, 'sine', f * 1.35, 0.016 * v); tone(f * 1.08, 0.06, 'sine', f * 0.85, 0.013 * v, 0.08); if (Math.random() < 0.5) tone(f * 1.2, 0.05, 'sine', f * 1.5, 0.012 * v, 0.17); }
-function flutter(v = 1) { hiss(0.32, 0.05 * v, 1700, 'bandpass'); hiss(0.22, 0.035 * v, 2600, 'bandpass', 0.09); }
-function caw(v = 1) { tone(470, 0.22, 'sawtooth', 370, 0.022 * v); hiss(0.16, 0.014 * v, 1300, 'bandpass'); }
+function bark(v = 1) { if (clip('bark', v)) return; tone(400, 0.1, 'sawtooth', 220, 0.07 * v); hiss(0.08, 0.09 * v, 900, 'bandpass'); tone(640, 0.05, 'square', 320, 0.022 * v); }
+function yelp() { if (clip('yelp')) return; tone(950, 0.16, 'triangle', 1500, 0.05); tone(1450, 0.22, 'triangle', 800, 0.04, 0.14); }
+function chirp(v = 1) { if (clip('chirp', v)) return; const f = 2900 + Math.random() * 1500; tone(f, 0.05, 'sine', f * 1.35, 0.016 * v); tone(f * 1.08, 0.06, 'sine', f * 0.85, 0.013 * v, 0.08); if (Math.random() < 0.5) tone(f * 1.2, 0.05, 'sine', f * 1.5, 0.012 * v, 0.17); }
+function flutter(v = 1) { if (clip('flutter', v)) return; hiss(0.32, 0.05 * v, 1700, 'bandpass'); hiss(0.22, 0.035 * v, 2600, 'bandpass', 0.09); }
+function caw(v = 1) { if (clip('caw', v)) return; tone(470, 0.22, 'sawtooth', 370, 0.022 * v); hiss(0.16, 0.014 * v, 1300, 'bandpass'); }
 
 // ---------- the dog: a scruffy mutt who lives at the park ----------
 const dog = { pos: new V3(11, 0, 14), yaw: 2.3, state: 'wander', t: 0, dur: 0, target: null, speed: 0, phase: 0, sit: 0, lie: 0, sniff: 0, look: 0, lookUp: 0,
@@ -2924,7 +2971,7 @@ function stepDog(dt) {
       let t = bp.clone().addScaledVector(from, 2.4); if (inSwingZone(t.x, t.z, 0.4)) t = bp.clone().add(new V3(Math.sign(from.x || 1) * 4.2, 0, Math.sign(from.z || 1) * 3.5));
       d.target = t; want = d.pos.distanceTo(t) > 0.4 ? 2.2 : 0; look = bully.kid.b.head.getWorldPosition(new V3()); wag = 0.15;
       if (want === 0 && d.barkCool <= 0) { d.barkCool = 0.55 + Math.random() * 0.7; d.barkT = 1; bark(nearCam(d.pos));
-        if (Math.random() < 0.25) tick(Math.random() < 0.5 ? '"WOOF! WOOF!"' : `"Beat it, mutt!" — ${bully.crew.name}`, '#ffe0a0'); }
+        if (Math.random() < 0.25) { if (Math.random() < 0.5) tick('"WOOF! WOOF!"', '#ffe0a0'); else { tick(`"Beat it, mutt!" — ${bully.crew.name}`, '#ffe0a0'); say(bully.crew.id, 'beat-it-mutt', nearCam(bully.pos)); } } }
       break;
     }
     case 'flee': want = 4.5; d.target = d.pos.clone().add(new V3(Math.sin(d.yaw), 0, Math.cos(d.yaw)).multiplyScalar(3)); wag = 0; if (d.t > d.dur) dogGo('wander'); break;
@@ -3184,6 +3231,7 @@ function crowdReact(mood, strength = 1, sound = true) {
 }
 function crowdSound(mood, s = 1) {
   const n = crowd.members.length, v = clamp(nearCam(new V3(0, 1, 0)) * 1.4, 0.4, 1) * Math.min(1, 0.45 + n * 0.15);
+  if (clip('crowd_' + mood, v * (0.7 + 0.3 * s))) return;
   if (mood === 'cheer') {
     for (let i = 0; i < n + 1; i++) { const f = 480 + Math.random() * 380, d = 0.08 + Math.random() * 0.25; tone(f, 0.28, 'triangle', f * 1.45, 0.028 * v, d); tone(f * 1.4, 0.32, 'triangle', f * 1.1, 0.02 * v, d + 0.22); }
     hiss(0.9 + 0.4 * s, 0.05 * v, 1700, 'bandpass'); claps(6 + Math.round(4 * s), 0.1, v);
@@ -3206,7 +3254,7 @@ function stepCrowd(dt) {
     if (crowd.chantT <= 0) {
       crowd.chantT = 0.62;
       const v = clamp(nearCam(new V3(0, 1, 0)) * 1.4, 0.4, 1);
-      for (let i = 0; i < crowd.members.length; i++) { const f = 360 + i * 35; tone(f, 0.13, 'square', f * 1.25, 0.018 * v, Math.random() * 0.03); hiss(0.08, 0.03 * v, 1400, 'bandpass'); }
+      if (!clip('crowd_jump', v, 0.03)) for (let i = 0; i < crowd.members.length; i++) { const f = 360 + i * 35; tone(f, 0.13, 'square', f * 1.25, 0.018 * v, Math.random() * 0.03); hiss(0.08, 0.03 * v, 1400, 'bandpass'); }
       if (Math.random() < 0.18) tick('"JUMP! JUMP! JUMP!"', '#fff6e4');
     }
   }
@@ -3676,6 +3724,7 @@ function startRound() {
     player.mode = 'landed'; player.land = { t: 3, result: 'stuck', com: new V3(0.05, 0.6, 0.5), vel: new V3(), phi: 0, yaw: Math.PI * 0.8, w: 0, tilt: 0, dist: 0, flips: 0, spins: 0 };
     swings[ME].th = 0.55; swings[ME].w = 0;
   }
+  setTimeout(() => say(player.crew.id, 'pick'), 400);
   pop(player.crew.name, 'Hold Space as you swing forward · let go as you swing back');
   if (!saved.get('helped', false)) { saved.set('helped', true); openHelp(); }
 }
@@ -3827,6 +3876,7 @@ function frame(now) {
     whooshG.gain.value = damp(whooshG.gain.value, Math.min(0.22, sp * sp * 0.006), 8, dt);
     whooshF.frequency.value = 300 + sp * 120;
   }
+  stepAmbience(dt);
   updateCamera(dt); updateTouch();
   if (state === 'play' || state === 'end') updateHud(dt);
   renderer.render(scene, camera);

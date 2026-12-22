@@ -1,0 +1,409 @@
+{
+ "dash": {
+  "voice": "FGY2WhTYpPnrIDTdsKH5",
+  "pitch": 1.12,
+  "gain": 0.75,
+  "lines": {
+   "pick": [
+    "[excited] Race ya to the top!"
+   ],
+   "jump": [
+    "[shouting, excited] Woohoo!",
+    "[shouting] Geronimo!"
+   ],
+   "land": [
+    "[excited] Nailed it!",
+    "[excited] Yes! Too fast for ya!"
+   ],
+   "ow": [
+    "[in pain] Oof!",
+    "[dizzy, groaning] Ohh, everything's spinning."
+   ],
+   "shoved": [
+    "[indignant] Hey! No fair!"
+   ],
+   "whoa": [
+    "[scared, shouting] Whoa!"
+   ]
+  },
+  "files": [
+   "dash/jump-1.mp3",
+   "dash/jump-2.mp3",
+   "dash/land-1.mp3",
+   "dash/land-2.mp3",
+   "dash/ow-1.mp3",
+   "dash/ow-2.mp3",
+   "dash/pick-1.mp3",
+   "dash/shoved-1.mp3",
+   "dash/whoa-1.mp3"
+  ]
+ },
+ "rip": {
+  "voice": "TX3LPaxmHKxFdv7VOQHJ",
+  "pitch": 1.35,
+  "gain": 0.75,
+  "lines": {
+   "pick": [
+    "[cocky] Watch and learn."
+   ],
+   "jump": [
+    "[shouting, excited] Yeehaw!",
+    "[shouting] Look, no hands!"
+   ],
+   "land": [
+    "[laughing] That was awesome!",
+    "[cocky] Totally meant to do that."
+   ],
+   "ow": [
+    "[in pain] Ow! Worth it.",
+    "[groaning] Ughh, my butt."
+   ],
+   "shoved": [
+    "[angry] Hey! I was riding that!"
+   ],
+   "whoa": [
+    "[shouting] Whoa!"
+   ],
+   "my-turn-dweeb": [
+    "[mocking] My turn, dweeb."
+   ],
+   "get-off-my-swing": [
+    "[angry] Get off MY swing."
+   ],
+   "you-swing-like-a-baby": [
+    "[mocking] You swing like a baby."
+   ],
+   "i-m-counting-to-ten": [
+    "[threatening] I'm counting to ten…"
+   ],
+   "move-it-or-lose-it": [
+    "[threatening] Move it or lose it."
+   ],
+   "nice-swing-mine-now": [
+    "[smug] Nice swing. Mine now."
+   ],
+   "whatever-this-swing-is-for-babies": [
+    "[sulking] Whatever. This swing is for babies."
+   ],
+   "wheee-ha-ha": [
+    "[gleeful, shouting] Wheee! Ha-HA!"
+   ],
+   "watch-this-losers": [
+    "[shouting, smug] Watch THIS, losers."
+   ],
+   "best-swing-ever": [
+    "[gleeful] Best. Swing. Ever."
+   ],
+   "fine-have-your-dumb-swing": [
+    "[annoyed] Fine. Have your dumb swing."
+   ],
+   "ow-you-re-dead-meat": [
+    "[furious, shouting] OW! You're dead meat!"
+   ],
+   "watch-it": [
+    "[angry, shouting] Watch it!"
+   ],
+   "outta-my-way": [
+    "[shouting] Outta my way!"
+   ],
+   "hey-watch-it-dork": [
+    "[angry, shouting] Hey! Watch it, dork!"
+   ],
+   "beat-it-mutt": [
+    "[angry] Beat it, mutt!"
+   ],
+   "coming": [
+    "[shouting, menacing] Hey, you! Off the swing!"
+   ]
+  },
+  "files": [
+   "rip/beat-it-mutt-1.mp3",
+   "rip/best-swing-ever-1.mp3",
+   "rip/coming-1.mp3",
+   "rip/fine-have-your-dumb-swing-1.mp3",
+   "rip/get-off-my-swing-1.mp3",
+   "rip/hey-watch-it-dork-1.mp3",
+   "rip/i-m-counting-to-ten-1.mp3",
+   "rip/jump-1.mp3",
+   "rip/jump-2.mp3",
+   "rip/land-1.mp3",
+   "rip/land-2.mp3",
+   "rip/move-it-or-lose-it-1.mp3",
+   "rip/my-turn-dweeb-1.mp3",
+   "rip/nice-swing-mine-now-1.mp3",
+   "rip/outta-my-way-1.mp3",
+   "rip/ow-1.mp3",
+   "rip/ow-2.mp3",
+   "rip/ow-you-re-dead-meat-1.mp3",
+   "rip/pick-1.mp3",
+   "rip/shoved-1.mp3",
+   "rip/watch-it-1.mp3",
+   "rip/watch-this-losers-1.mp3",
+   "rip/whatever-this-swing-is-for-babies-1.mp3",
+   "rip/wheee-ha-ha-1.mp3",
+   "rip/whoa-1.mp3",
+   "rip/you-swing-like-a-baby-1.mp3"
+  ]
+ },
+ "milton": {
+  "voice": "XrExE9yKIg1WjnnlVkGX",
+  "pitch": 1.18,
+  "gain": 0.75,
+  "lines": {
+   "pick": [
+    "[matter-of-fact] According to my calculations, this should be fun."
+   ],
+   "jump": [
+    "[nervous, shouting] Oh no, oh no, oh no!",
+    "[shouting] For science!"
+   ],
+   "land": [
+    "[relieved] Precisely as calculated.",
+    "[proud] A perfect landing!"
+   ],
+   "ow": [
+    "[in pain] Ow! My glasses!",
+    "[groaning] I forgot to carry the one."
+   ],
+   "shoved": [
+    "[indignant] Excuse me! That is against the rules!"
+   ],
+   "whoa": [
+    "[scared, shouting] Whoa!"
+   ]
+  },
+  "files": [
+   "milton/jump-1.mp3",
+   "milton/jump-2.mp3",
+   "milton/land-1.mp3",
+   "milton/land-2.mp3",
+   "milton/ow-1.mp3",
+   "milton/ow-2.mp3",
+   "milton/pick-1.mp3",
+   "milton/shoved-1.mp3",
+   "milton/whoa-1.mp3"
+  ]
+ },
+ "tiff": {
+  "voice": "cgSgspJ2msm6clMCkdW9",
+  "pitch": 1.14,
+  "gain": 0.75,
+  "lines": {
+   "pick": [
+    "[cheerful] Okay, everybody watch me!"
+   ],
+   "jump": [
+    "[squealing, excited] Wheeee!",
+    "[shouting] Totally radical!"
+   ],
+   "land": [
+    "[excited] Ta-da!",
+    "[sassy] And that's how it's done."
+   ],
+   "ow": [
+    "[whining] Ow! My hair!",
+    "[grossed out] Eww, gross!"
+   ],
+   "shoved": [
+    "[indignant] Um, rude!"
+   ],
+   "whoa": [
+    "[scared, shouting] Whoa!"
+   ]
+  },
+  "files": [
+   "tiff/jump-1.mp3",
+   "tiff/jump-2.mp3",
+   "tiff/land-1.mp3",
+   "tiff/land-2.mp3",
+   "tiff/ow-1.mp3",
+   "tiff/ow-2.mp3",
+   "tiff/pick-1.mp3",
+   "tiff/shoved-1.mp3",
+   "tiff/whoa-1.mp3"
+  ]
+ },
+ "pippa": {
+  "voice": "FGY2WhTYpPnrIDTdsKH5",
+  "pitch": 1.3,
+  "gain": 0.75,
+  "lines": {
+   "pick": [
+    "[excited] Higher than the trees!"
+   ],
+   "jump": [
+    "[shouting, excited] Yippee!",
+    "[shouting] I'm flying!"
+   ],
+   "land": [
+    "[giggling] Again! Again!",
+    "[excited] I did it!"
+   ],
+   "ow": [
+    "[in pain] Owie!",
+    "[giggling] Oopsie."
+   ],
+   "shoved": [
+    "[upset] Hey! That's my swing!"
+   ],
+   "whoa": [
+    "[scared, shouting] Whoa!"
+   ]
+  },
+  "files": [
+   "pippa/jump-1.mp3",
+   "pippa/jump-2.mp3",
+   "pippa/land-1.mp3",
+   "pippa/land-2.mp3",
+   "pippa/ow-1.mp3",
+   "pippa/ow-2.mp3",
+   "pippa/pick-1.mp3",
+   "pippa/shoved-1.mp3",
+   "pippa/whoa-1.mp3"
+  ]
+ },
+ "bruno": {
+  "voice": "SOYHLrjzK2X1ezoPC6cr",
+  "pitch": 1.25,
+  "gain": 0.75,
+  "lines": {
+   "pick": [
+    "[gruff] Outta the way. Bruno's turn."
+   ],
+   "jump": [
+    "[yelling] Cannonball!",
+    "[yelling] Rrraaah!"
+   ],
+   "land": [
+    "[smug] Too easy.",
+    "[laughing] Ha! Beat that!"
+   ],
+   "ow": [
+    "[in pain] Ow! Who put the ground there?",
+    "[groaning] Nobody saw that."
+   ],
+   "shoved": [
+    "[angry] Hey! You're gonna pay for that!"
+   ],
+   "whoa": [
+    "[shouting] Whoa!"
+   ],
+   "my-turn-dweeb": [
+    "[mocking] My turn, dweeb."
+   ],
+   "get-off-my-swing": [
+    "[angry] Get off MY swing."
+   ],
+   "you-swing-like-a-baby": [
+    "[mocking] You swing like a baby."
+   ],
+   "i-m-counting-to-ten": [
+    "[threatening] I'm counting to ten…"
+   ],
+   "move-it-or-lose-it": [
+    "[threatening] Move it or lose it."
+   ],
+   "nice-swing-mine-now": [
+    "[smug] Nice swing. Mine now."
+   ],
+   "whatever-this-swing-is-for-babies": [
+    "[sulking] Whatever. This swing is for babies."
+   ],
+   "wheee-ha-ha": [
+    "[gleeful, shouting] Wheee! Ha-HA!"
+   ],
+   "watch-this-losers": [
+    "[shouting, smug] Watch THIS, losers."
+   ],
+   "best-swing-ever": [
+    "[gleeful] Best. Swing. Ever."
+   ],
+   "fine-have-your-dumb-swing": [
+    "[annoyed] Fine. Have your dumb swing."
+   ],
+   "ow-you-re-dead-meat": [
+    "[furious, shouting] OW! You're dead meat!"
+   ],
+   "watch-it": [
+    "[angry, shouting] Watch it!"
+   ],
+   "outta-my-way": [
+    "[shouting] Outta my way!"
+   ],
+   "hey-watch-it-dork": [
+    "[angry, shouting] Hey! Watch it, dork!"
+   ],
+   "beat-it-mutt": [
+    "[angry] Beat it, mutt!"
+   ],
+   "coming": [
+    "[shouting, menacing] Hey, you! Off the swing!"
+   ]
+  },
+  "files": [
+   "bruno/beat-it-mutt-1.mp3",
+   "bruno/best-swing-ever-1.mp3",
+   "bruno/coming-1.mp3",
+   "bruno/fine-have-your-dumb-swing-1.mp3",
+   "bruno/get-off-my-swing-1.mp3",
+   "bruno/hey-watch-it-dork-1.mp3",
+   "bruno/i-m-counting-to-ten-1.mp3",
+   "bruno/jump-1.mp3",
+   "bruno/jump-2.mp3",
+   "bruno/land-1.mp3",
+   "bruno/land-2.mp3",
+   "bruno/move-it-or-lose-it-1.mp3",
+   "bruno/my-turn-dweeb-1.mp3",
+   "bruno/nice-swing-mine-now-1.mp3",
+   "bruno/outta-my-way-1.mp3",
+   "bruno/ow-1.mp3",
+   "bruno/ow-2.mp3",
+   "bruno/ow-you-re-dead-meat-1.mp3",
+   "bruno/pick-1.mp3",
+   "bruno/shoved-1.mp3",
+   "bruno/watch-it-1.mp3",
+   "bruno/watch-this-losers-1.mp3",
+   "bruno/whatever-this-swing-is-for-babies-1.mp3",
+   "bruno/wheee-ha-ha-1.mp3",
+   "bruno/whoa-1.mp3",
+   "bruno/you-swing-like-a-baby-1.mp3"
+  ]
+ },
+ "squirt": {
+  "voice": "cgSgspJ2msm6clMCkdW9",
+  "pitch": 1.38,
+  "gain": 0.8,
+  "lines": {
+   "hi": [
+    "[cheerful, little kid] Hi! Whatcha doin'?",
+    "[curious, little kid] Is it my turn yet?"
+   ],
+   "hey": [
+    "[startled, little kid] Hey!",
+    "[whining, little kid] Heyyy!"
+   ],
+   "stare": [
+    "[curious, little kid] Can I have a turn?",
+    "[amazed, little kid] Wow, you're so high!"
+   ],
+   "safe": [
+    "[giggling, little kid] You missed me!"
+   ],
+   "mom": [
+    "[crying, sobbing] I'm telling Mom!",
+    "[crying, wailing] Mommy! They hurt me!"
+   ]
+  },
+  "files": [
+   "squirt/hey-1.mp3",
+   "squirt/hey-2.mp3",
+   "squirt/hi-1.mp3",
+   "squirt/hi-2.mp3",
+   "squirt/mom-1.mp3",
+   "squirt/mom-2.mp3",
+   "squirt/safe-1.mp3",
+   "squirt/stare-1.mp3",
+   "squirt/stare-2.mp3"
+  ]
+ }
+}
