@@ -116,7 +116,7 @@
   .panel table { margin: 10px auto; border-spacing: 14px 4px; text-align: left; font-size: 15px; }
   .btn { display: inline-block; margin: 12px 6px 0; padding: 10px 18px; border-radius: 10px; border: 0; background: var(--hot); color: white; font-weight: bold; font-size: 16px; cursor: pointer; box-shadow: 0 4px 0 #a3243d; font-family: inherit; }
   .btn.alt { background: var(--teal); box-shadow: 0 4px 0 #1b7f75; }
-  #pause, #end, #help, #oops { background: rgba(40,20,60,.45); }
+  #pause, #end, #help, #oops, #loadfail { background: rgba(40,20,60,.45); }
 </style>
 </head>
 <body>
@@ -133,8 +133,12 @@
 
 <div id="oops" class="screen"><div class="panel"><h2>Needs a web server</h2>
   <p>The kids are 3D model files, and a browser won't load those from a page opened straight from disk.</p>
-  <p>From the swingset folder, run <b>python3 -m http.server</b> and open <b>http://localhost:8000</b>.</p>
+  <p>From the game's folder, run <b>python3 -m http.server</b> and open <b>http://localhost:8000</b>.</p>
   <p>On GitHub Pages it just works.</p></div></div>
+<div id="loadfail" class="screen"><div class="panel"><h2>Couldn't get on the swing</h2>
+  <p>A kid didn't load. Check your connection and try again.</p>
+  <p id="loadfailwhy" style="font-size:12px;color:#7b4b2a"></p>
+  <button class="btn alt" data-act="retry">Try again</button><button class="btn" data-act="pick">Pick another kid</button></div></div>
 
 <div id="hud">
   <div id="who" class="chip"><img id="whoimg" alt=""><div><b id="whoname"></b><small>Until the street lights come on</small><div id="clock"><i></i></div></div></div>
@@ -191,7 +195,7 @@
   <table id="endtable"></table>
   <button class="btn alt" data-act="again">Go again</button><button class="btn" data-act="pick">Pick another kid</button></div></div>
 
-<script src="three.min.js?v=292d06d"></script>
+<script src="three.min.js?v=6a2bf04"></script>
 <script>
 'use strict';
 // =============================================================================
@@ -305,15 +309,20 @@ const sfx = {
 async function fetchBytes(url, onProgress) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(url + ': ' + res.status);
+  // content-length is only a guide for the progress bar: a server that compresses the file (GitHub Pages does)
+  // reports the compressed size, and the browser hands us more bytes than that
   const total = +res.headers.get('content-length') || 0;
   if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
-  const reader = res.body.getReader(), out = new Uint8Array(total);
+  const reader = res.body.getReader(), chunks = [];
   let got = 0;
-  for (;;) { const { done, value } = await reader.read(); if (done) break; out.set(value, got); got += value.length; onProgress(got / total); }
+  for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; onProgress(Math.min(0.99, got / total)); }
+  const out = new Uint8Array(got); let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.length; }
+  onProgress(1);
   return out;
 }
 // the deploy stamps this with the commit, so browsers fetch fresh models after an update
-const ASSET_V = '292d06d';
+const ASSET_V = '6a2bf04';
 async function loadGLB(url, onProgress = () => {}) {
   const bytes = await fetchBytes(ASSET_V === 'dev' ? url : `${url}?v=${ASSET_V}`, onProgress), buf = bytes.buffer, dv = new DataView(buf);
   if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('not a GLB');
@@ -3630,7 +3639,7 @@ async function pick() {
       const model = await loadGLB(`models/${crew.id}.glb`, f => $('loadbar').firstElementChild.style.width = (f * 100).toFixed(0) + '%');
       kidCache[crew.id] = new Kid(model, crew);
     }
-  } catch (e) { console.error(e); show('loading', false); show('oops'); return; }
+  } catch (e) { console.error(e); show('loading', false); $('loadfailwhy').textContent = String(e.message || e); show('loadfail'); state = 'select'; return; }
   for (const k of Object.values(kidCache)) k.holder.visible = false;
   player.kid = kidCache[crew.id]; player.kid.holder.visible = true; player.crew = crew; player.st = statsOf(crew);
   show('loading', false);
@@ -3685,7 +3694,8 @@ document.addEventListener('click', e => {
   if (act === 'resume') { show('pause', false); state = 'play'; }
   if (act === 'closehelp') { show('help', false); state = prevState; }
   if (act === 'again') startRound();
-  if (act === 'pick') { squirtReset(); bullyReset(); show('pause', false); show('end', false); show('hud', false); show('select'); state = 'select'; player.mode = 'off'; if (player.kid) player.kid.holder.visible = false; player.kid = null; }
+  if (act === 'retry') { show('loadfail', false); pick(); }
+  if (act === 'pick') { show('loadfail', false); squirtReset(); bullyReset(); show('pause', false); show('end', false); show('hud', false); show('select'); state = 'select'; player.mode = 'off'; if (player.kid) player.kid.holder.visible = false; player.kid = null; }
 });
 addEventListener('keydown', e => {
   audioInit();
