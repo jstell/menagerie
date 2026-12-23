@@ -219,7 +219,7 @@
   <div id="endtable"></div>
   <div class="endbtns"><button class="btn alt" data-act="again">Go again</button><button class="btn" data-act="pick">Pick another kid</button></div></div></div>
 
-<script src="three.min.js?v=b14f79e"></script>
+<script src="three.min.js?v=d6a98e0"></script>
 <script>
 'use strict';
 // =============================================================================
@@ -385,8 +385,9 @@ async function fetchBytes(url, onProgress) {
   return out;
 }
 // the deploy stamps this with the commit, so browsers fetch fresh models after an update
-const ASSET_V = 'b14f79e';
+const ASSET_V = 'd6a98e0';
 const assetUrl = url => ASSET_V === 'dev' ? url : `${url}?v=${ASSET_V}`;
+const SMALL_TEX = matchMedia('(pointer: coarse)').matches;          // tablets and phones: the biggest skins at 1024, a quarter of the memory
 async function loadGLB(url, onProgress = () => {}) {
   const bytes = await fetchBytes(assetUrl(url), onProgress), buf = bytes.buffer, dv = new DataView(buf);
   if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('not a GLB');
@@ -403,6 +404,7 @@ async function loadGLB(url, onProgress = () => {}) {
     const a = j.accessors[i], bv = j.bufferViews[a.bufferView], T = COMP[a.componentType], n = NUM[a.type];
     const start = bin.byteOffset + (bv.byteOffset || 0) + (a.byteOffset || 0), es = T.BYTES_PER_ELEMENT;
     let arr;
+    if (a.type === 'VEC3' && a.componentType === 5120) return { arr: new Int8Array(buf.slice(start, start + a.count * 4)), n: 4, normalized: true };   // packed normals, padded to 4 bytes
     if (bv.byteStride && bv.byteStride !== n * es) {
       arr = new T(a.count * n); const src = new DataView(buf);
       const get = { 1: 'getInt8', 5121: 'getUint8' };
@@ -416,7 +418,8 @@ async function loadGLB(url, onProgress = () => {}) {
   const images = await Promise.all((j.images || []).map(im => {
     const bv = j.bufferViews[im.bufferView];
     const blob = new Blob([new Uint8Array(buf, bin.byteOffset + (bv.byteOffset || 0), bv.byteLength)], { type: im.mimeType });
-    return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const opt = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }, bmp = createImageBitmap(blob, opt);
+    return !SMALL_TEX ? bmp : bmp.then(b => b.width <= 1024 ? b : createImageBitmap(b, { ...opt, resizeWidth: 1024, resizeHeight: Math.round(b.height * 1024 / b.width), resizeQuality: 'high' }).catch(() => b));
   }));
   const texCache = {};
   const tex = (info, srgb) => {
@@ -472,6 +475,7 @@ async function loadGLB(url, onProgress = () => {}) {
         const a = acc(pr.attributes[k]); g.setAttribute(name, new THREE.BufferAttribute(a.arr, a.n, a.normalized));
       }
       if (pr.indices !== undefined) g.setIndex(new THREE.BufferAttribute(acc(pr.indices).arr, 1));
+      if (pr.extras?.lod) g.userData.lod = pr.extras.lod;
       const mat = material(pr.material);
       if (mat.normalMap && !g.attributes.tangent) {/* normalScale already flipped */}
       let mesh;
@@ -495,7 +499,6 @@ async function loadGLB(url, onProgress = () => {}) {
 // =============================================================================
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -760,9 +763,14 @@ class LinkCurve extends THREE.Curve {
     const a = Math.PI + d / LINK_HW; return out.set(LINK_HW * Math.cos(a), -sl / 2 + LINK_HW * Math.sin(a), 0);
   }
 }
-const linkGeo = new THREE.TubeGeometry(new LinkCurve(), 28, WIRE, 6, true);
+// two versions of a link in one geometry: round wire for close up, and a third of the triangles from where you usually watch
+const linkGeo = (() => {
+  const A = new THREE.TubeGeometry(new LinkCurve(), 28, WIRE, 6, true), B = new THREE.TubeGeometry(new LinkCurve(), 12, WIRE * 1.06, 4, true), g = new THREE.BufferGeometry(), n = A.attributes.position.count;
+  for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array([...A.attributes[k].array, ...B.attributes[k].array]), A.attributes[k].itemSize));
+  g.setIndex([...A.index.array, ...[...B.index.array].map(i => i + n)]); g.userData.lod = [A.index.count, B.index.count, 0]; return g;
+})();
 const chainMesh = new THREE.InstancedMesh(linkGeo, metal, SWING_X.length * 2 * LINKS_PER);
-chainMesh.castShadow = true; chainMesh.frustumCulled = false; scene.add(chainMesh);
+chainMesh.onBeforeShadow = () => lodRange(linkGeo, 1); chainMesh.onAfterShadow = () => lodRange(linkGeo, chainMesh.userData.lod); chainMesh.castShadow = true; chainMesh.frustumCulled = false; scene.add(chainMesh);
 
 // belt seats: a flexible rubber strap that sags under the kid and wraps around their hips
 const SIT_SINK = +(location.hash.match(/sink=([-\d.]+)/)?.[1] ?? 0.05);   // how far a sitting kid sinks into the belt
@@ -859,6 +867,18 @@ let animScenery = () => {};
   const SPH = new THREE.SphereGeometry(1, 12, 8), ICO = new THREE.IcosahedronGeometry(1, 1), CONE = new THREE.ConeGeometry(1, 1, 9);
 
   // ---- the mesh merger
+  // corners that are the same in every way are stored, and worked out, once
+  function weld(g) {
+    const at = Object.values(g.attributes), N = at[0].count, K = at.reduce((s, a) => s + a.itemSize, 0), key = new Int32Array(N * K); let o = 0;
+    for (const a of at) { const z = a.itemSize; for (let i = 0; i < N; i++) for (let c = 0; c < z; c++) key[i * K + o + c] = Math.round(a.array[i * z + c] * 4096); o += z; }
+    const size = 2 << Math.ceil(Math.log2(N)), slot = new Int32Array(size).fill(-1), idx = new Uint32Array(N), from = new Uint32Array(N); let n = 0;
+    for (let i = 0; i < N; i++) {
+      let h = 0; for (let c = 0; c < K; c++) h = Math.imul(h ^ key[i * K + c], 0x9E3779B1) ^ h >>> 15; h &= size - 1;
+      for (;; h = h + 1 & size - 1) { const j = slot[h]; if (j < 0) { slot[h] = n; from[n] = i; idx[i] = n++; break; } let c = 0, f = from[j] * K; while (c < K && key[f + c] === key[i * K + c]) c++; if (c === K) { idx[i] = j; break; } }
+    }
+    for (const k of Object.keys(g.attributes)) { const a = g.attributes[k], z = a.itemSize, r = new Float32Array(n * z); for (let i = 0; i < n; i++) for (let c = 0; c < z; c++) r[i * z + c] = a.array[from[i] * z + c]; g.setAttribute(k, new THREE.BufferAttribute(r, z)); }
+    g.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(idx) : idx, 1));
+  }
   const _a = new V3(), _b = new V3(), _c = new V3(), _n = new V3(), _u = new V3(), _v = new V3(), _col = new THREE.Color();
   class Builder {
     constructor(cast) { this.m = new Map(); this.cast = cast; }
@@ -881,18 +901,21 @@ let animScenery = () => {};
       for (let i = 0; i < n; i++) { col[i * 3] = _col.r; col[i * 3 + 1] = _col.g; col[i * 3 + 2] = _col.b; }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       if (mat.userData.lit) g.setAttribute('aLit', new THREE.BufferAttribute(new Float32Array(n).fill(lit), 1));
+      // far scenery is kept in eighths of the horizon, so what's behind the camera isn't drawn
+      let s = 0; if (!this.cast) { g.computeBoundingSphere(); const c = g.boundingSphere.center; s = Math.floor((Math.atan2(c.z, c.x) / Math.PI + 1) * 4) % 8; }
       if (!this.m.has(mat)) this.m.set(mat, []);
-      this.m.get(mat).push(g);
+      (this.m.get(mat)[s] ||= []).push(g);
     }
     flush() {
-      for (const [mat, list] of this.m) {
+      for (const [mat, all] of this.m) for (const list of all) {
+        if (!list) continue;
         const out = new THREE.BufferGeometry(), N = list.reduce((s, g) => s + g.attributes.position.count, 0);
         for (const k of Object.keys(list[0].attributes)) {
           const sz = list[0].attributes[k].itemSize, arr = new Float32Array(N * sz); let o = 0;
           for (const g of list) { arr.set(g.attributes[k].array, o); o += g.attributes[k].array.length; }
           out.setAttribute(k, new THREE.BufferAttribute(arr, sz));
         }
-        out.computeBoundingSphere();
+        weld(out); out.computeBoundingSphere();
         const mesh = new THREE.Mesh(out, mat); mesh.castShadow = this.cast; mesh.receiveShadow = true; scene.add(mesh);
         list.forEach(g => g.dispose());
       }
@@ -1636,9 +1659,13 @@ let animScenery = () => {};
           transformed += vec3(sw, 0.4 * sw, cos(uTime * 1.2 + ip.z * 0.9)) * 0.04 * smoothstep(0.5, 4.0, ip.y);
         #endif`);
     };
-    const m = new THREE.InstancedMesh(PLANE, mat, list.length);
-    list.forEach((a, k) => { M.compose(p.set(a[0], a[1], a[2]), q.setFromEuler(e.set(a[3], a[4], a[5])), sc.setScalar(a[6])); m.setMatrixAt(k, M); m.setColorAt(k, c.setHSL(a[7], a[8], Math.min(0.85, a[9]))); });
+    // by the tree (near) or the eighth of the horizon (far), so leaves nobody can see aren't drawn, in the picture or the shadows
+    const part = new Map(); for (const a of list) { const s = cast ? Math.round(a[0] / 14) + ',' + Math.round(a[2] / 14) : Math.floor((Math.atan2(a[2], a[0]) / PI + 1) * 4) % 8; part.get(s)?.push(a) ?? part.set(s, [a]); }
+    for (const some of part.values()) {
+    const m = new THREE.InstancedMesh(PLANE, mat, some.length);
+    some.forEach((a, k) => { M.compose(p.set(a[0], a[1], a[2]), q.setFromEuler(e.set(a[3], a[4], a[5])), sc.setScalar(a[6])); m.setMatrixAt(k, M); m.setColorAt(k, c.setHSL(a[7], a[8], Math.min(0.85, a[9]))); });
     m.castShadow = cast; m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m);
+    }
   }
 })();
 
@@ -1656,7 +1683,7 @@ const drawSeesaw = (() => {
   for (const z of [-0.24, 0.24]) for (const x of [-0.36, 0.36]) rod(grp, new V3(x, -0.05, z * 1.2), new V3(0, SS.H - 0.07, z), 0.032, red);
   rod(grp, new V3(0, SS.H - 0.07, -0.3), new V3(0, SS.H - 0.07, 0.3), 0.036, std('#aeb6bb', 0.45, 0.4));
   const tires = [-1, 1].map(side => { const m = std('#1e1f21', 0.9, 0, { emissive: new THREE.Color('#3fffe6'), emissiveIntensity: 0 }), o = put(grp, new THREE.TorusGeometry(0.14, 0.055, 10, 24), m, side * SS.arm * 0.92, -0.03, 0); o.scale.z = 1.6; return m; });
-  plank.position.y = SS.H; grp.add(plank); grp.position.set(SS.x, 0, SS.z); scene.add(grp);
+  plank.position.y = SS.H; grp.add(plank); fuse(grp); grp.position.set(SS.x, 0, SS.z); scene.add(grp);
   return () => { plank.rotation.z = SS.th; tires.forEach((m, i) => m.emissiveIntensity = SS.hot[i] ? 0.8 : 0); };
 })();
 
@@ -1832,11 +1859,50 @@ function mixPose(a, b, k) {
     arms: b.arms.map((r, i) => ({ hand: at(a.arms[i].hand, r.hand), pole: at(a.arms[i].pole, r.pole), D: k > 0.7 ? r.D : undefined, N: r.N })) };
 }
 
+// one mesh for all the parts of a group that share a material and never move against each other: fewer things to draw
+function fuse(node, keep = []) {
+  for (const c of [...node.children]) if (!c.isMesh) fuse(c, keep);
+  const sets = new Map(); for (const c of node.children) if (c.isMesh && !c.children.length && !keep.includes(c)) { const k = c.material.uuid + c.castShadow + c.receiveShadow; sets.get(k)?.push(c) ?? sets.set(k, [c]); }
+  for (const list of sets.values()) {
+    if (list.length < 2) continue; const pos = [], nor = [], uv = [], idx = [];
+    for (const c of list) {
+      c.updateMatrix(); const g = c.geometry.clone().applyMatrix4(c.matrix), n = pos.length / 3, N = g.attributes.position.count;
+      for (const x of g.attributes.position.array) pos.push(x); for (const x of g.attributes.normal.array) nor.push(x); for (const x of g.attributes.uv.array) uv.push(x);
+      for (let i = 0, C = g.index ? g.index.count : N; i < C; i++) idx.push(n + (g.index ? g.index.getX(i) : i)); node.remove(c);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const m = new THREE.Mesh(g, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; node.add(m);
+  }
+}
+// DETAIL: each model carries three versions of itself, one after another in the same index buffer (tools/optimize_models.mjs).
+// The finest whose shortcuts are smaller than a pixel is drawn; shadows, too soft to show the difference, use the coarsest
+const LOD_ERR = [0, 0.0016, 0.006], kidList = [];
+const lodRange = (g, L) => { const c = g.userData.lod; if (L < 0) { g.setDrawRange(0, 0); return; } g.setDrawRange(L > 1 ? c[0] + c[1] : L ? c[0] : 0, c[L]); };
+function lodMesh(mesh, shadow = 2) {
+  const g = mesh.geometry, u = mesh.userData; if (!g.userData.lod) return false; u.lod = 0; u.shadowLod = shadow; lodRange(g, 0);
+  if (!g.userData.lod[2]) mesh.castShadow = false;                    // too small to leave a shadow
+  mesh.onBeforeShadow = () => lodRange(g, u.shadowLod); mesh.onAfterShadow = () => lodRange(g, u.lod); return true;
+}
+const _fr = new THREE.Frustum(), _frM = new THREE.Matrix4(), _ball = new THREE.Sphere();
+const pxPerMetre = dist => renderer.domElement.height / (2 * Math.max(0.3, dist) * Math.tan(camera.fov * Math.PI / 360));
+function stepDetail() {
+  camera.updateMatrixWorld(); _fr.setFromProjectionMatrix(_frM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  for (const k of kidList) {
+    if (!k.holder.visible) continue; _ball.center.copy(k.holder.position); _ball.radius = 1.6;                  // hips to fingertips, and then some
+    const ppm = pxPerMetre(camera.position.distanceTo(_ball.center) - 0.5), seen = _fr.intersectsSphere(_ball), lit = _ball.center.distanceTo(sun.target.position) < 17;
+    k.model.visible = seen || lit; if (!k.model.visible) continue;
+    const L = !seen ? -1 : LOD_ERR[2] * ppm < 0.6 ? 2 : LOD_ERR[1] * ppm < 0.6 ? 1 : 0;
+    for (const m of k.lods) { m.userData.lod = L; m.userData.shadowLod = lit ? 2 : -1; lodRange(m.geometry, L); }
+  }
+  chainMesh.userData.lod = pxPerMetre(Math.max(0.3, Math.hypot(camera.position.x, camera.position.z) - 2.2)) * 0.0004 < 0.6 ? 1 : 0; lodRange(linkGeo, chainMesh.userData.lod);
+}
+
 class Kid {
   constructor(model, crew) {
     this.crew = crew; this.model = model;
     this.holder = new THREE.Group(); this.holder.add(model); scene.add(this.holder);
-    this.b = {}; model.traverse(o => { if (o.isBone) this.b[o.name] = o; if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.b = {}; model.traverse(o => { if (o.isBone) this.b[o.name] = o; if (o.isMesh) { o.castShadow = !/eyebrow|eyelash|high-poly/.test(o.name); o.receiveShadow = true; } });      // brows, lashes and eyes throw no shadow you could see
+    this.lods = []; model.traverse(o => { if (o.isMesh && lodMesh(o)) this.lods.push(o); }); kidList.push(this);
     this.bones = Object.values(this.b); this.rest = this.bones.map(b => b.quaternion.clone());
     mudify(this, model);
     model.updateMatrixWorld(true);
@@ -2935,7 +3001,7 @@ async function loadBully() {
   const id = player.crew?.id === 'bruno' ? 'rip' : 'bruno', crew = CREW.find(c => c.id === id);
   if ((bully.kid && bully.crew === crew) || bully.loading || location.protocol === 'file:') return;
   bully.loading = true;
-  try { const m = await loadGLB(`models/${id}.glb`); if (bully.kid) scene.remove(bully.kid.holder); bully.kid = new Kid(m, crew); bully.crew = crew; bully.kid.holder.visible = false; }
+  try { const m = await loadGLB(`models/${id}.glb`); if (bully.kid) { scene.remove(bully.kid.holder); kidList.splice(kidList.indexOf(bully.kid), 1); } bully.kid = new Kid(m, crew); bully.crew = crew; bully.kid.holder.visible = false; }
   catch (e) { console.warn('the bully did not load', e); }
   bully.loading = false;
 }
@@ -3275,7 +3341,7 @@ const dog = { pos: new V3(11, 0, 14), yaw: 2.3, state: 'wander', t: 0, dur: 0, t
     ell(light, 0.034, 0.024, 0.05, 0, -0.205, 0.022, knee);
     return { hip, knee, front, side: s };
   });
-  scene.add(grp);
+  fuse(grp, [tongue]); scene.add(grp);
   Object.assign(dog, { grp, torso, neck, head, ears, tongue, tail, legs });
 })();
 function dogGo(state, dur = 0, target = null) { Object.assign(dog, { state, t: 0, dur, target, best: 1e9, stuck: 0 }); }
@@ -3323,7 +3389,10 @@ function stepDog(dt) {
     }
     case 'circle': {                                                 // round and round the merry-go-round, trying to catch it
       if (player.ride !== 'merry' || MG.w < 0.8 || d.t > d.dur) { const far = d.t > 6; dogGo(far && player.ride === 'merry' ? 'giddy' : 'wander', 4); d.chaseCool = 20; break; }
-      const a = Math.atan2(d.pos.z - MG.z, d.pos.x - MG.x), r = Math.hypot(d.pos.x - MG.x, d.pos.z - MG.z), on = r < 3.6; d.target = MG.at(a + (on ? 0.5 : 0.15), 2.8); d.best = 1e9; d.stuck = 0;
+      const a = Math.atan2(d.pos.z - MG.z, d.pos.x - MG.x), r = Math.hypot(d.pos.x - MG.x, d.pos.z - MG.z), on = r < 3.6; d.target = MG.at(a + (on ? 0.5 : 0.15), 2.8);
+      if (on) { d.best = 1e9; d.stuck = 0; } else if (d.stuck > 3) { dogGo('wander'); d.chaseCool = 12; break; }
+      else if (d.pos.z > SS.z - 0.6 && Math.abs(d.pos.x - SS.x) < 3.4) d.target = new V3(SS.x + (d.pos.x < SS.x ? -3.7 : 3.7), 0, SS.z - 1);      // round the end of the teeter-totter, not into it
+
       want = on ? clamp(MG.w * 1.5, 2.2, 4.4) : 4; wag = 1; d.pant = 1; if (on) d.laps += want * dt;
       if (on && d.barkCool <= 0) { d.barkCool = 0.9 + Math.random() * 1.6; d.barkT = 1; bark(0.8 * nearCam(d.pos)); }
       break;
@@ -5193,7 +5262,7 @@ function update(dt) {
   input.pressed.clear();
 }
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000) * TIME_SCALE; last = now;
+  keepUp((now - last) / 1000); const dt = Math.min(0.1, (now - last) / 1000) * TIME_SCALE; last = now;
   acc += dt;
   while (acc >= STEP) { update(STEP); for (let i = 0; i < swings.length; i++) if (i !== ME || !(['seated', 'slack'].includes(player.mode) || bullyRiding() || bully.state === 'catch')) swings[i].step(STEP, i === ME ? 0 : 0.06); collideSwings(STEP); acc -= STEP; }
   if (state !== 'play') input.pressed.clear();
@@ -5232,11 +5301,27 @@ function frame(now) {
   stepAmbience(dt);
   updateCamera(dt); drawDizzy(dt); updateTouch();
   if (state === 'play' || state === 'end') updateHud(dt);
+  stepDetail(); renderer.shadowMap.autoUpdate = gfx.level < 2; if (gfx.level >= 2 && (gfx.odd ^= 1)) renderer.shadowMap.needsUpdate = true;      // struggling: shadows every other frame
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
+// KEEPING UP: if a device can't hold a smooth picture, draw it a little less sharp. If that turns out not to help, put it back
+const SHARP = [1, 0.77, 0.6, 0.48], gfx = { fixed: location.hash.match(/gfx=(\d)/)?.[1], level: 0, n: 0, sum: 0, wait: 2, was: 0, odd: 0 };
+gfx.level = gfx.fixed !== undefined ? +gfx.fixed : Math.max(0, saved.get('gfx', 0) - 1);                  // next time, try one step sharper than last time
+function setSharp(level) { gfx.level = level; const r = Math.min(devicePixelRatio, 2); renderer.setPixelRatio(Math.max(Math.min(r, 0.75), r * SHARP[level])); resize(); }
+function keepUp(sec) {
+  const g = gfx; if (g.fixed !== undefined || g.done || state !== 'play' || sec > 0.25) return;            // not while loading, or back from another tab
+  if ((g.wait -= sec) > 0) return; g.n++; g.sum += sec; if (g.n < 75) return;
+  const ms = g.sum / g.n * 1000; g.n = g.sum = 0;
+  if (g.was) {
+    if (ms < g.was * 0.94) { g.was = 0; saved.set('gfx', g.level); }
+    else if (g.level === g.from + 1 && g.level < SHARP.length - 1) { g.wait = 1; setSharp(g.level + 1); return; }      // screens jump from 30 to 60 with nothing between: one more try
+    else { g.was = 0; g.done = true; setSharp(g.from); return; }                                                    // something else is the limit: a 30 Hz screen, say
+  }
+  if (ms > 22 && g.level < SHARP.length - 1) { g.was = ms; g.from = g.level; g.wait = 1; setSharp(g.level + 1); }
+}
 function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
-addEventListener('resize', resize); resize();
+addEventListener('resize', resize); setSharp(gfx.level);
 buildCards();
 setTimeOfDay(0.08);
 requestAnimationFrame(frame);
@@ -5244,7 +5329,7 @@ requestAnimationFrame(frame);
 function autopilot() { const p = player; if (p.mode !== 'seated') return;
   if (p.hanging) { if (Math.abs(p.th) < Math.max(p.amp, 0.15) * 0.55) input.keys.add('Space'); else input.keys.delete('Space'); return; }
   if (AUTOJUMP && p.amp > 1.1 && p.w > 0 && p.th > AUTOJUMP * p.amp) { jump(); return; } if (p.w > 0.02 || (Math.abs(p.w) <= 0.02 && p.th <= 0)) input.keys.add('Space'); else input.keys.delete('Space'); }
-window.__swing = { gang, askPush, callMate, bullyToMerry, dog, merryTimer, SS, get pal() { return pal; }, callPal, swapPal, goRide, onRide, crossesSwings, dizzy, dizzySway, MG, merryHop, merryFling, bullyToSlide, SL, SLIDE_POSE, slideDown, slideGo, RIDES, PLACES, OBST, cam, crowd, camera, groundPos, rideNear, board, startWalk, scene, THREE, sun, dog, birds, flock, dogGo, BODY, seats, MUD, makePuddles, bully, bullyStart, dbg: () => ({ qa: _qa.toArray(), qb: _qb.toArray(), tan: _tan.toArray(), S: _S.toArray(), qc: _qc.toArray() }), chainMesh, chainFx, seats, seatSamples, deformSeat, player, swings, squirt, squirtStart, dustP, dust, renderer, dustGeo, startRound, get clock() { return clockT; }, set clock(v) { clockT = v; }, get stats() { return stats; }, input, pick: i => { selIdx = i; return pick(); }, get state() { return state; }, set state(v) { state = v; }, seatPlayer, jump,
+window.__swing = { stepDetail, gfx, keepUp, kidList, setSharp, gang, askPush, callMate, bullyToMerry, dog, merryTimer, SS, get pal() { return pal; }, callPal, swapPal, goRide, onRide, crossesSwings, dizzy, dizzySway, MG, merryHop, merryFling, bullyToSlide, SL, SLIDE_POSE, slideDown, slideGo, RIDES, PLACES, OBST, cam, crowd, camera, groundPos, rideNear, board, startWalk, scene, THREE, sun, dog, birds, flock, dogGo, BODY, seats, MUD, makePuddles, bully, bullyStart, dbg: () => ({ qa: _qa.toArray(), qb: _qb.toArray(), tan: _tan.toArray(), S: _S.toArray(), qc: _qc.toArray() }), chainMesh, chainFx, seats, seatSamples, deformSeat, player, swings, squirt, squirtStart, dustP, dust, renderer, dustGeo, startRound, get clock() { return clockT; }, set clock(v) { clockT = v; }, get stats() { return stats; }, input, pick: i => { selIdx = i; return pick(); }, get state() { return state; }, set state(v) { state = v; }, seatPlayer, jump,
   advance(sec, auto = true) { for (let t = 0; t < sec; t += STEP) { if (auto) autopilot(); update(STEP); for (let i = 0; i < swings.length; i++) if (i !== ME || !(['seated', 'slack'].includes(player.mode) || bullyRiding() || bully.state === 'catch')) swings[i].step(STEP, 0); if (this.pose) { poseKid(STEP); player.kid.balls = BODY.map(([n, r]) => [player.kid.b[n].getWorldPosition(new V3()), r]); poseSquirt(STEP); squirtContacts(STEP); poseBully(STEP); bullyBalls(); if (!this.noBruno) bullyContacts(STEP); stepDog(STEP); poseDog(STEP); stepBirds(STEP); } collideSwings(STEP); } return [player.mode, player.th.toFixed(2), player.amp.toFixed(2)].join(' '); } };
 if (location.hash.includes('auto')) setInterval(autopilot, 5);
 </script>
