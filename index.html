@@ -4,7 +4,46 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>The Menagerie</title>
+    <meta name="description" content="Games, instruments, and experiments for the browser.">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#f3f5f1" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#101613" media="(prefers-color-scheme: dark)">
+    <meta name="apple-mobile-web-app-title" content="Menagerie">
+    <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml" sizes="any">
+    <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="preload" href="assets/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <style>
+        @font-face {
+            font-family: 'Schibsted Grotesk';
+            font-weight: 400 900;
+            font-display: swap;
+            src: url(assets/fonts/schibsted-grotesk-latin-wght-normal.woff2) format('woff2');
+        }
+
+        :root {
+            color-scheme: light dark;
+            --ground: #f3f5f1;
+            --ink: #14231e;
+            --muted: #55635d;
+            --line: #d5dbd5;
+            --plate: #17382f;
+            --plate-ink: #dfe8e2;
+            --accent: #1d6350;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --ground: #101613;
+                --ink: #e9eeea;
+                --muted: #9caaa3;
+                --line: #2a342f;
+                --plate: #1b3d33;
+                --accent: #8fcdb6;
+            }
+        }
+
         * {
             margin: 0;
             padding: 0;
@@ -12,107 +51,199 @@
         }
 
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            line-height: 1.6;
-            color: #333;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            padding: 2rem;
+            font-family: 'Schibsted Grotesk', system-ui, sans-serif;
+            font-size: 1rem;
+            line-height: 1.55;
+            color: var(--ink);
+            background: var(--ground);
+            -webkit-text-size-adjust: 100%;
         }
 
         .container {
-            max-width: 900px;
+            max-width: 1200px;
             margin: 0 auto;
+            padding: clamp(1.5rem, 4vw, 3rem) clamp(1.25rem, 4vw, 2.5rem);
         }
 
         header {
-            text-align: center;
-            margin-bottom: 3rem;
-            color: white;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: clamp(2rem, 5vw, 3.25rem);
+        }
+
+        .mark {
+            width: 56px;
+            height: 56px;
+            flex: none;
         }
 
         h1 {
-            font-size: 3rem;
-            margin-bottom: 0.5rem;
-            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+            font-size: clamp(1.6rem, 4vw, 2.1rem);
+            font-weight: 700;
+            letter-spacing: -0.025em;
+            line-height: 1.15;
         }
 
         .subtitle {
-            font-size: 1.2rem;
-            opacity: 0.9;
+            color: var(--muted);
         }
 
         .projects-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-            gap: 1.5rem;
-            margin-top: 2rem;
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+            gap: clamp(2.25rem, 4vw, 3rem) clamp(1.5rem, 3vw, 2.25rem);
         }
 
         .project-card {
-            background: white;
-            border-radius: 12px;
-            padding: 1.5rem;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-            transition: transform 0.2s, box-shadow 0.2s;
-            text-decoration: none;
-            color: inherit;
             display: block;
+            color: inherit;
+            text-decoration: none;
+            border-radius: 10px;
         }
 
-        .project-card:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 8px 12px rgba(0,0,0,0.15);
+        .project-card:focus-visible {
+            outline: 3px solid var(--accent);
+            outline-offset: 6px;
+        }
+
+        .project-preview {
+            position: relative;
+            display: grid;
+            place-items: center;
+            aspect-ratio: 16 / 10;
+            overflow: hidden;
+            border-radius: 10px;
+            background: var(--plate);
+            color: var(--plate-ink);
+            font-size: 1.5rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            text-align: center;
+        }
+
+        .project-preview img {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.4s ease-out;
+        }
+
+        /* Hairline so pale previews keep an edge */
+        .project-preview::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            box-shadow: inset 0 0 0 1px rgb(128 140 134 / 0.28);
+        }
+
+        .project-heading {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 1rem;
+            margin: 1rem 0 0.35rem;
         }
 
         .project-card h2 {
-            color: #667eea;
-            margin-bottom: 0.5rem;
-            font-size: 1.4rem;
-        }
-
-        .project-card p {
-            color: #666;
-            font-size: 0.95rem;
+            font-size: 1.2rem;
+            font-weight: 700;
+            letter-spacing: -0.015em;
+            line-height: 1.25;
+            text-decoration: underline transparent 2px;
+            text-underline-offset: 0.2em;
+            transition: text-decoration-color 0.2s;
         }
 
         .project-tag {
-            display: inline-block;
-            background: #f0f0f0;
-            padding: 0.25rem 0.75rem;
-            border-radius: 12px;
-            font-size: 0.8rem;
-            margin-top: 0.75rem;
-            color: #555;
+            flex: none;
+            color: var(--accent);
+            font-size: 0.875rem;
+            font-weight: 500;
+        }
+
+        .project-card p {
+            color: var(--muted);
+            font-size: 0.95rem;
+            text-wrap: pretty;
+        }
+
+        @media (hover: hover) {
+            .project-card:hover h2 {
+                text-decoration-color: var(--accent);
+            }
+
+            .project-card:hover img {
+                transform: scale(1.025);
+            }
+        }
+
+        /* The first project in the catalog leads the page */
+        @media (min-width: 800px) {
+            .project-card:first-child {
+                grid-column: 1 / -1;
+                display: grid;
+                grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+                gap: clamp(1.5rem, 3vw, 2.25rem);
+                align-items: center;
+            }
+
+            .project-card:first-child .project-heading {
+                display: block;
+                margin: 0 0 0.75rem;
+            }
+
+            .project-card:first-child h2 {
+                font-size: clamp(1.75rem, 3vw, 2.4rem);
+                letter-spacing: -0.03em;
+                line-height: 1.1;
+                margin-bottom: 0.35rem;
+            }
+
+            .project-card:first-child p {
+                font-size: 1.02rem;
+            }
         }
 
         footer {
-            text-align: center;
-            margin-top: 3rem;
-            color: white;
-            opacity: 0.8;
-            font-size: 0.9rem;
+            margin-top: clamp(3rem, 7vw, 5rem);
+            padding-top: 1.25rem;
+            border-top: 1px solid var(--line);
+            color: var(--muted);
+            font-size: 0.875rem;
         }
 
         .empty-state {
-            background: white;
-            border-radius: 12px;
-            padding: 3rem;
-            text-align: center;
-            color: #666;
+            grid-column: 1 / -1;
+            color: var(--muted);
         }
 
         .empty-state h2 {
-            color: #667eea;
-            margin-bottom: 1rem;
+            color: var(--ink);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            * {
+                transition: none !important;
+            }
+
+            .project-card:hover img {
+                transform: none;
+            }
         }
     </style>
 </head>
 <body>
     <div class="container">
         <header>
-            <h1>🦁 The Menagerie</h1>
-            <p class="subtitle">A collection of web projects, utilities, and experiments</p>
+            <img class="mark" src="assets/icons/icon.svg" alt="" width="56" height="56">
+            <div>
+                <h1>The Menagerie</h1>
+                <p class="subtitle">Games, instruments, and experiments for the browser</p>
+            </div>
         </header>
 
         <main>
@@ -172,12 +303,6 @@
                 tag: "Instrument"
             },
             {
-                name: "Example Project",
-                description: "A template showing how to structure individual projects",
-                url: "./example-project/",
-                tag: "Example"
-            },
-            {
                 name: "Aetheremin",
                 description: "Web based theremin with multiple waveforms, effects, looping, and recording.",
                 url: "./aetheremin/",
@@ -188,6 +313,12 @@
                 description: "The ultimate Psych fan site featuring the Gus-O-Matic nickname generator, episode guides, and more!",
                 url: "./psych-o-tron/",
                 tag: "Fan Site"
+            },
+            {
+                name: "Example Project",
+                description: "A template showing how to structure individual projects",
+                url: "./example-project/",
+                tag: "Example"
             }
             // Add more projects here following the same format
         ];
@@ -197,21 +328,33 @@
 
         if (projects.length === 0) {
             projectsContainer.innerHTML = `
-                <div class="empty-state" style="grid-column: 1 / -1;">
+                <div class="empty-state">
                     <h2>No projects yet</h2>
                     <p>Projects will appear here as they are added to the menagerie.</p>
                 </div>
             `;
         } else {
-            projects.forEach(project => {
+            projects.forEach((project, index) => {
+                // Previews live at assets/previews/<folder>.webp; without one, the card shows the name instead
+                const slug = project.url.replace(/^\.?\//, '').split('/')[0];
                 const card = document.createElement('a');
                 card.className = 'project-card';
                 card.href = project.url;
                 card.innerHTML = `
-                    <h2>${project.name}</h2>
-                    <p>${project.description}</p>
-                    ${project.tag ? `<span class="project-tag">${project.tag}</span>` : ''}
+                    <div class="project-preview" aria-hidden="true">
+                        <span>${project.name}</span>
+                        <img src="assets/previews/${slug}.webp" alt="" width="960" height="600"${index > 3 ? ' loading="lazy"' : ''}>
+                    </div>
+                    <div>
+                        <div class="project-heading">
+                            <h2>${project.name}</h2>
+                            ${project.tag ? `<span class="project-tag">${project.tag}</span>` : ''}
+                        </div>
+                        <p>${project.description}</p>
+                    </div>
                 `;
+                const preview = card.querySelector('img');
+                preview.addEventListener('error', () => preview.remove());
                 projectsContainer.appendChild(card);
             });
         }

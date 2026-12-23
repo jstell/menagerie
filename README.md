@@ -1,4 +1,4 @@
-# 🦁 The Menagerie
+# The Menagerie
 
 A collection of web projects, SPAs, utilities, and experiments hosted on GitHub Pages.
 
@@ -10,6 +10,9 @@ Each project lives in its own directory at the root level:
 menagerie/
 ├── index.html          # Main landing page
 ├── README.md           # This file
+├── favicon.ico
+├── manifest.webmanifest # Name and icons for "Add to Home Screen"
+├── assets/             # Landing page font, icons, and project previews
 ├── project-one/        # Individual project folder
 │   └── index.html
 ├── project-two/        # Another project
@@ -33,6 +36,10 @@ const projects = [
     }
 ];
 ```
+
+4. Optionally add a 960×600 screenshot at `assets/previews/<folder>.webp`, where `<folder>` is the project's folder name. Without one, the card shows the project's name on a plain background.
+
+The first project in the array is shown as the large feature at the top of the page.
 
 ## Publishing to GitHub Pages
 
