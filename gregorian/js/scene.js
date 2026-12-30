@@ -19,8 +19,8 @@ export class Scene {
   }
 
   _resize() {
-    this.canvas.width = window.innerWidth;
-    this.canvas.height = window.innerHeight;
+    this.canvas.width = this.canvas.clientWidth;
+    this.canvas.height = this.canvas.clientHeight;
   }
 
   _buildCandles() {
@@ -74,9 +74,10 @@ export class Scene {
         const drift = i / Math.max(1, words.length - 1); // procession across its side
         const xBase = side < 0 ? 7 : side > 0 ? 55 : 16;
         const xSpan = side === 0 ? 54 : 30;
-        el.style.left = (xBase + drift * xSpan + Math.random() * 8) + '%';
+        el.style.setProperty('--word-x', (xBase + drift * xSpan + Math.random() * 8) + '%');
         el.style.top = (22 + Math.random() * 26) + '%';
-        el.style.fontSize = (1.3 + Math.random() * 1.9) + 'rem';
+        el.style.setProperty('--word-size', (1.3 + Math.random() * 1.9) + 'rem');
+        el.style.setProperty('--letters', w.length);
         el.style.setProperty('--vdur', (4.2 + Math.random() * 2.6).toFixed(2) + 's');
         el.style.setProperty('--vsway', (2.4 + Math.random() * 1.8).toFixed(2) + 's');
         el.style.setProperty('--vamp', (0.25 + Math.random() * 0.35).toFixed(2) + 'em');

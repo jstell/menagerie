@@ -1,10 +1,10 @@
 // Schola Cantorum — UI wiring, vespers scheduler, recorder.
 
-import { Engine, NOTE_NAMES } from './audio.js?v=61ad28b';
-import { Scene, hourFromClock } from './scene.js?v=61ad28b';
-import { makePlaceholders, PHRASE_SPEC } from './placeholders.js?v=61ad28b';
+import { Engine, NOTE_NAMES } from './audio.js?v=10f5158';
+import { Scene, hourFromClock } from './scene.js?v=10f5158';
+import { makePlaceholders, PHRASE_SPEC } from './placeholders.js?v=10f5158';
 
-console.log('[schola] build v6');
+console.log('[schola] build v7');
 
 const $ = (sel) => document.querySelector(sel);
 const engine = new Engine();
@@ -48,16 +48,25 @@ function buildPads() {
     pad.innerHTML = `
       <span class="dropcap">${initial}</span><span class="pad-label">${rest}</span>
       <span class="pad-latin">${p.latin || ''}</span>
-      <span class="pad-key">${PAD_KEYS[i] ?? ''}</span>
-      <span class="pad-loop" title="Sing without ceasing">⟳</span>`;
-    pad.addEventListener('click', (e) => {
-      if (e.target.classList.contains('pad-loop')) {
-        togglePadLoop(p.id, pad);
-      } else {
-        togglePhrase(p.id);
-      }
+      <span class="pad-key">${PAD_KEYS[i] ?? ''}</span>`;
+    pad.setAttribute('aria-label', p.label || p.id);
+    pad.addEventListener('click', () => togglePhrase(p.id));
+
+    const loop = document.createElement('button');
+    loop.className = 'pad-loop';
+    loop.textContent = '⟳';
+    loop.title = 'Sing without ceasing';
+    loop.setAttribute('aria-label', `Loop ${p.label || p.id}`);
+    loop.setAttribute('aria-pressed', padLoop.has(p.id));
+    loop.addEventListener('click', () => {
+      togglePadLoop(p.id);
+      loop.setAttribute('aria-pressed', padLoop.has(p.id));
     });
-    holder.appendChild(pad);
+
+    const slot = document.createElement('div');
+    slot.className = 'pad-slot';
+    slot.append(pad, loop);
+    holder.appendChild(slot);
   });
 
   $('#bank-note').textContent = engine.placeholder
@@ -137,10 +146,9 @@ function stopVerba(id) {
   verba.delete(id);
 }
 
-function togglePadLoop(id, pad) {
+function togglePadLoop(id) {
   if (padLoop.has(id)) {
     padLoop.delete(id);
-    pad.classList.remove('latched');
     // if currently looping, let it finish this pass
     const rec = engine.activePhrases.get(id);
     if (rec) rec.src.loop = false;
@@ -148,7 +156,6 @@ function togglePadLoop(id, pad) {
     if (c) c.remaining = 0; // let the current exchange finish, then rest
   } else {
     padLoop.add(id);
-    pad.classList.add('latched');
     const rec = engine.activePhrases.get(id);
     if (rec && !antiphonal) rec.src.loop = true;
     // latching mid-antiphony makes the exchange perpetual
@@ -361,6 +368,7 @@ function buildHours() {
 
 function buildRecorder() {
   const btn = $('#record');
+  if (!Engine.recordingMime()) { btn.remove(); return; }
   btn.addEventListener('click', async () => {
     if (!recording) {
       engine.startRecording();
@@ -376,7 +384,7 @@ function buildRecorder() {
       const a = document.createElement('a');
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       a.href = URL.createObjectURL(blob);
-      a.download = `schola-${stamp}.webm`;
+      a.download = `schola-${stamp}.${blob.type.includes('mp4') ? 'm4a' : 'webm'}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
       toast('Saved the performance.');
@@ -389,7 +397,7 @@ function buildRecorder() {
 function startVespers() {
   vespers = { timers: [] };
   $('#vespers-mode').classList.add('active');
-  toast('The schola sings by itself. Touch anything to take back the choir.');
+  toast('The schola sings by itself. Play a chant or adjust the drone to take over.');
 
   if (!engine.droneState.on) toggleDrone();
 
@@ -428,11 +436,14 @@ function stopVespers() {
 
 function buildVespers() {
   $('#vespers-mode').addEventListener('click', () => (vespers ? stopVespers() : startVespers()));
-  // any manual pad/drone interaction pauses the rite
-  $('#pads').addEventListener('pointerdown', stopVespers, true);
-  $('#drone-rail').addEventListener('pointerdown', (e) => {
-    if (e.target.id !== 'vespers-mode') stopVespers();
+  // Scrolling across the instrument should leave the performance running.
+  $('#pads').addEventListener('click', (e) => {
+    if (e.target.closest('button')) stopVespers();
   }, true);
+  $('#drone-rail').addEventListener('click', (e) => {
+    if (e.target.closest('button')) stopVespers();
+  }, true);
+  $('#drone-rail').addEventListener('input', stopVespers, true);
 }
 
 // ------------------------------------------------------------------ keyboard

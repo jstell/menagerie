@@ -61,15 +61,18 @@ body {
   color: var(--parchment);
   overflow: hidden;
   transition: background 2s;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
 }
 
 button, select, input { font-family: inherit; color: inherit; }
+button, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 
 /* ============================== SCENE ============================== */
 
 #scene { position: fixed; inset: 0; z-index: 0; }
-#scene > * { position: absolute; inset: 0; }
+:where(#scene) > * { position: absolute; inset: 0; }
 
 .sky {
   background:
@@ -204,7 +207,7 @@ button { cursor: pointer; }
 .shaft.s2 { left: 46%; width: calc(4vw + var(--venue) * 4vw); opacity: 0.8; }
 .shaft.s3 { left: 71%; opacity: 0.65; }
 
-#smoke { pointer-events: none; }
+#smoke { width: 100%; height: 100%; pointer-events: none; }
 
 /* Spectral Latin — the sung words drift up through the nave */
 #verba { pointer-events: none; overflow: hidden; }
@@ -212,6 +215,8 @@ button { cursor: pointer; }
   position: absolute;
   transform: translate(-50%, -50%);
   white-space: nowrap;
+  left: var(--word-x);
+  font-size: var(--word-size);
   font-style: italic;
   font-variant: small-caps;
   letter-spacing: 0.24em;
@@ -349,9 +354,14 @@ button { cursor: pointer; }
 
 #ui {
   position: relative; z-index: 10;
+  height: 100vh;
   height: 100dvh;
   display: flex; flex-direction: column;
-  padding: 0.9rem 1.1rem;
+  padding:
+    calc(0.9rem + env(safe-area-inset-top, 0px))
+    calc(1.1rem + env(safe-area-inset-right, 0px))
+    calc(0.9rem + env(safe-area-inset-bottom, 0px))
+    calc(1.1rem + env(safe-area-inset-left, 0px));
   gap: 0.8rem;
   opacity: 0;
   transition: opacity 1.8s ease 0.5s;
@@ -428,7 +438,9 @@ body[data-started="yes"] #ui { opacity: 1; }
   min-height: 0;
 }
 
+.pad-slot { position: relative; display: grid; min-width: 0; }
 .pad {
+  min-width: 0;
   position: relative;
   text-align: left;
   background: linear-gradient(160deg, rgba(38, 30, 20, 0.88), rgba(24, 18, 12, 0.88));
@@ -460,19 +472,21 @@ body[data-started="yes"] #ui { opacity: 1; }
   font-size: 0.72rem;
   color: var(--parchment-dim);
   margin-top: 0.35rem;
+  margin-right: 1.2rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pad .pad-key {
   position: absolute; top: 0.35rem; right: 0.5rem;
   font-size: 0.65rem; color: var(--parchment-dim); opacity: 0.55;
 }
-.pad .pad-loop {
+.pad-loop {
+  background: transparent; border: 0;
   position: absolute; bottom: 0.3rem; right: 0.45rem;
   font-size: 0.85rem; color: var(--parchment-dim); opacity: 0.4;
   padding: 0.1rem 0.2rem;
 }
-.pad .pad-loop:hover { opacity: 1; color: var(--gold-bright); }
-.pad.latched .pad-loop { opacity: 1; color: var(--gold-bright); }
+.pad-loop:hover { opacity: 1; color: var(--gold-bright); }
+.pad-loop[aria-pressed="true"] { opacity: 1; color: var(--gold-bright); }
 .pad.singing {
   border-color: var(--rubric);
   box-shadow: 0 0 18px rgba(176, 58, 38, 0.35), inset 0 0 30px rgba(255, 170, 80, 0.07);
@@ -557,6 +571,7 @@ input[type="range"] {
   accent-color: var(--gold);
   height: 1.1rem;
   background: transparent;
+  touch-action: pan-y; /* horizontal drags adjust; vertical drags still scroll the page */
 }
 
 .organum-title { margin-top: 0.4rem; margin-bottom: 0.1rem; }
@@ -634,7 +649,7 @@ input[type="range"] {
 
 /* ============================== FOCUS & MOTION ============================== */
 
-button:focus-visible, input:focus-visible, select:focus-visible {
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--gold-bright);
   outline-offset: 2px;
 }
@@ -668,14 +683,145 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   #ui { gap: 0.55rem; }
 }
 
-@media (max-width: 900px) {
-  #ui { overflow-y: auto; }
-  #stage { flex-direction: column; }
-  #drone-rail { width: 100%; }
-  .pads { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  body { overflow: auto; }
+.performance-nav { display: contents; }
+.performance-nav a { display: none; }
+
+@media (max-width: 900px), (max-height: 500px) {
+  html {
+    --dock-height: calc(3.75rem + env(safe-area-inset-bottom, 0px));
+    --nave-height: clamp(8rem, 21svh, 14rem);
+    --nave-top: env(safe-area-inset-top, 0px);
+    scroll-padding: calc(var(--nave-height) + var(--nave-top) + 0.6rem) 0 var(--dock-height);
+  }
+  body[data-started="yes"] { height: auto; overflow: visible; }
+  #veil { overflow: auto; }
+  .veil-inner { padding: 1rem; }
+  #enter { padding-inline: 1.2rem; }
+  #ui {
+    height: auto; min-height: 0; padding-top: 0.65rem;
+    padding-inline: calc(0.65rem + env(safe-area-inset-left, 0px)) calc(0.65rem + env(safe-area-inset-right, 0px));
+    padding-bottom: calc(var(--dock-height) + 0.75rem);
+  }
+  #topbar { justify-content: center; gap: 0.75rem; }
+  .brand { letter-spacing: 0.26em; }
+  .top-controls {
+    width: 100%; display: grid; gap: 0.4rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hour-select button { flex: 1; }
+  .hour-select + .hour-select { grid-column: 1 / -1; grid-row: 2; }
+  #record { grid-column: 2; grid-row: 1; }
+  .top-controls:not(:has(#record)) .hour-select:first-child { grid-column: 1 / -1; }
+  .hour-select button, .rite-btn {
+    padding: 0.25rem 0.1rem;
+    letter-spacing: 0.06em; font-size: 0.86rem;
+  }
+  .hour-select + .hour-select button { flex: 1 0 auto; font-size: clamp(0.74rem, 3.5vw, 0.88rem); }
+  .performance-nav {
+    position: fixed; inset: auto 0 0; z-index: 2;
+    display: flex; align-items: center;
+    height: var(--dock-height);
+    padding: 0.4rem max(0.5rem, env(safe-area-inset-right)) calc(0.4rem + env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left));
+    background: #181109; border-top: 1px solid #705622;
+    box-shadow: 0 -6px 16px #0006;
+  }
+  .performance-nav a {
+    display: grid; place-items: center; flex: 1; min-height: 2.75rem;
+    text-decoration: none; color: var(--parchment);
+    font-variant: small-caps; letter-spacing: 0.06em;
+    touch-action: manipulation;
+  }
+  .performance-nav a:active { color: var(--gold-bright); }
+  #silence { padding-inline: 0.55rem; border-color: #994b35; color: #ffb59c; }
+  #toast { bottom: calc(var(--dock-height) + 0.5rem); width: max-content; }
+
+  #stage { flex: none; flex-direction: column; }
+  #antiphonary { justify-content: flex-start; }
+  .pads { overflow: visible; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+  .bank-note:empty { display: none; }
+  #drone-rail { width: 100%; overflow: visible; }
+  #console { display: grid; grid-template-columns: 1fr auto; }
+  .venue-block { grid-column: 1 / -1; }
+  .bell-btn { justify-content: center; }
 }
+
 @media (max-width: 560px) {
   .pads { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pad .pad-latin { white-space: normal; }
+  #console { grid-template-columns: minmax(0, 1fr); }
+  .bell-btn { flex-direction: row; gap: 0.6rem; min-height: 3rem; }
+}
+
+@media (pointer: coarse), (max-width: 900px) {
+  .key-hint, .pad-key { display: none; }
+  .hour-select button, .rite-btn { min-height: 2.75rem; }
+  .pad { min-height: 4.6rem; padding: 0.45rem 3rem 0.45rem 0.5rem; }
+  .pad .dropcap { float: none; margin: 0; font-size: 1.4rem; }
+  .pad .pad-label { letter-spacing: 0.045em; font-size: 0.98rem; }
+  .pad .pad-latin { white-space: normal; overflow-wrap: anywhere; margin: 0.2rem 0 0; }
+  .pad-loop {
+    font-size: 1.22rem; opacity: 1;
+    inset: 1px 1px 1px auto; width: 2.75rem;
+    border-left: 1px solid #c9a22726;
+  }
+  .pad-loop[aria-pressed="true"] { background: #c9a22730; box-shadow: inset 0 -2px var(--gold); }
+  .seg button, .drone-toggle, .ctl-row select { min-height: 2.75rem; font-size: 1rem; }
+  input[type="range"] { height: 2.25rem; }
+  .ctl-slider label, .mini-slider label, .ctl-row label, .panel-title { font-size: 0.88rem; }
+  .ctl-slider output, .mini-slider output { font-size: 0.82rem; }
+}
+
+@media (max-height: 760px) and (pointer: coarse), (max-height: 760px) and (max-width: 900px) {
+  .pad { min-height: 3.5rem; }
+}
+
+/* Keep the nave in view above the scrolling instrument. */
+@media (max-width: 900px), (max-height: 500px) {
+  #scene {
+    position: sticky; top: 0; z-index: 11;
+    height: calc(var(--nave-height) + var(--nave-top));
+    border-top: var(--nave-top) solid var(--night);
+    overflow: hidden;
+    box-shadow: 0 1px #c9a22755, 0 5px 14px #0006;
+  }
+  #scene .arches {
+    background: var(--stone-color);
+    -webkit-mask: url(arches.svg) center bottom / var(--w) 100% repeat-x;
+    mask: url(arches.svg) center bottom / var(--w) 100% repeat-x;
+  }
+  .arches.near { --stone-color: var(--arch-far); height: calc(88% + 24% * var(--venue)); --w: calc(9rem + 4rem * var(--venue)); }
+  .arches.mid { --stone-color: var(--arch-mid); height: calc(63% + 20% * var(--venue)); --w: calc(6rem + 3rem * var(--venue)); }
+  .arches.far { --stone-color: var(--arch-near); height: calc(42% + 14% * var(--venue)); --w: calc(4rem + 2rem * var(--venue)); }
+  .rose-window {
+    z-index: 1; top: 12%;
+    --diameter: calc(var(--nave-height) * (0.27 + var(--venue) * 0.23));
+  }
+  .rose-window::before {
+    width: var(--diameter); height: var(--diameter); opacity: 1;
+    background:
+      radial-gradient(circle, var(--gold-bright) 0 6%, #190f09 7% 11%, transparent 12% 49%, #170f0b 50% 54%, transparent 55% 62%, #160e08 63%),
+      repeating-conic-gradient(from -7.5deg, rgba(var(--shaft), 0.95) 0 15deg, #25140e 16deg 20deg, #983e24 21deg 25deg, #25140e 26deg 30deg);
+    outline: 1px solid rgba(var(--shaft), 0.42);
+    box-shadow: 0 0 24px rgba(var(--shaft), calc(0.42 + var(--pulse) * 0.3));
+  }
+  .floor { height: 20%; background: linear-gradient(transparent, #0c0805 64%); }
+  .bank-left, .bank-right { bottom: 6%; transform: scale(0.67); transform-origin: bottom; }
+  .bank-altar {
+    bottom: 16%; transform-origin: bottom;
+    transform: translateX(-50%) scale(calc(0.47 - var(--venue) * 0.14));
+  }
+  #verba { z-index: 2; }
+  .verbum {
+    --size: min(var(--word-size), 1.45rem, 46vw / var(--letters));
+    --edge: calc(var(--size) * (0.38 * var(--letters) + 0.65));
+    left: clamp(var(--edge), var(--word-x), 100% - var(--edge));
+    font-size: var(--size);
+    letter-spacing: 0.12em;
+    margin-top: calc(var(--nave-height) * 0.24);
+    text-shadow: 0 1px 4px #000;
+  }
+}
+
+@media (max-height: 500px) {
+  #scene { position: relative; }
+  html { scroll-padding-top: 0.6rem; }
 }

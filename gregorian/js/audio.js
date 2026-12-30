@@ -127,6 +127,14 @@ export class Engine {
     const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
     this.ctx = ctx;
 
+    // iOS can create the context suspended even inside a gesture, and suspends
+    // ("interrupted") it on calls or backgrounding — resume now and on any
+    // later gesture or return to the page.
+    const resume = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
+    resume();
+    window.addEventListener('pointerdown', resume, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+
     this.master = ctx.createGain(); this.master.gain.value = 0.9;
     // gentle glue so stacked voices + a 9s tail can't clip
     this.limiter = ctx.createDynamicsCompressor();
@@ -594,10 +602,18 @@ export class Engine {
 
   // ----------------------------------------------------------------- recorder
 
+  // Chrome/Firefox record webm/opus; iOS Safari records mp4/AAC.
+  static REC_MIMES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4'];
+
+  static recordingMime() {
+    if (typeof MediaRecorder === 'undefined') return null;
+    return Engine.REC_MIMES.find((m) => MediaRecorder.isTypeSupported(m)) ?? null;
+  }
+
   startRecording() {
-    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? 'audio/webm;codecs=opus' : 'audio/webm';
-    this.recorder = new MediaRecorder(this.recDest.stream, { mimeType: mime, audioBitsPerSecond: 192000 });
+    const mime = Engine.recordingMime();
+    this.recorder = new MediaRecorder(this.recDest.stream,
+      mime ? { mimeType: mime, audioBitsPerSecond: 192000 } : { audioBitsPerSecond: 192000 });
     this.chunks = [];
     this.recorder.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
     this.recorder.start(1000);
