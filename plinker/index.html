@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Plinker — Foley sequencer</title>
-  <link rel="icon" href="de4ebb0fae1b/assets/plinker.svg">
-  <link rel="stylesheet" href="de4ebb0fae1b/css/styles.css">
+  <link rel="icon" href="594ae288833c/assets/plinker.svg">
+  <link rel="stylesheet" href="594ae288833c/css/styles.css">
 </head>
 <body>
 <main>
@@ -56,6 +56,7 @@
       <button id="clear" data-icon="clear">Clear</button>
       <label class="add outlined"><select id="addSel" aria-label="Add sound"></select></label>
     </div>
+    <div id="barNav" hidden>Bar <div id="bars"></div><button id="duplicateBar" title="Duplicate this bar">+ Bar</button><span>Clear and Randomize affect this bar</span></div>
     <div class="scroll">
       <div class="track ruler"><span>Sound</span><div class="steps" id="numbers"></div></div>
       <div id="rack"></div>
@@ -63,10 +64,11 @@
   </section>
   <footer>Click or drag to edit steps · Press Space to play · Use letter keys to play sounds</footer>
 </main>
+<dialog id="noteDialog"><label>Pitch <select id="note"></select></label><form method="dialog"><button>Cancel</button><button type="button" id="setNote" class="primary">Set note</button></form></dialog>
 <dialog id="popover" class="modal"></dialog>
 <div id="toast" class="toast" role="status"></div>
 <input id="fileInput" type="file" accept=".json,.plink.json" hidden>
-<script src="de4ebb0fae1b/js/vendor/lame.min.js"></script>
-<script type="module" src="de4ebb0fae1b/js/main.js"></script>
+<script src="594ae288833c/js/vendor/lame.min.js"></script>
+<script type="module" src="594ae288833c/js/main.js"></script>
 </body>
 </html>
