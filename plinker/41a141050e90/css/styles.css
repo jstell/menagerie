@@ -1,0 +1,295 @@
+:root{color-scheme:dark;--bg:#11121a;--panel:#1b1c27;--panel2:#292b39;--line:#383948;--ink:#faf8ff;--muted:#afb1c4;--accent:#ff966d;--purple:#b39aff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}
+main{margin:auto;width:min(94%,1380px);padding-bottom:18px}
+header,strong,button,label,.tools,.group,.project,.tempo,.transport,.thead,h2{display:flex;align-items:center;gap:9px}
+header{height:76px;gap:14px}
+strong{font-size:30px;letter-spacing:-1.6px;font-weight:850;margin-right:12px}
+strong svg{width:36px;color:var(--accent)}
+input,select,button{font:inherit;color:inherit;background:none;border:0;min-width:0}
+button,label,select{font-weight:550;font-size:13px}
+button,select,input[type=range]{cursor:pointer}
+button,.outlined,.picker{border-radius:9px;justify-content:center;padding:0 12px;height:36px}
+button:hover,.outlined:hover,.picker:hover{background:var(--line);color:white}
+button:disabled{opacity:.32;cursor:default}
+button svg,label svg,h2 svg{width:17px;height:17px;flex:none}
+.outlined,.picker,[popover]{border:1px solid #464757;background:var(--panel2)}
+.project{border-left:1px solid var(--line);padding-left:24px;margin-right:auto;gap:0;min-width:0}
+#name{width:14ch;font-weight:600}
+.project button,.tools button:empty,button[title=Undo],button[title=Redo]{padding:6px}
+[popover]{border-radius:12px;margin:0;padding:8px;box-shadow:0 12px 34px #08081088}
+[popover] button,[popover] select{width:100%;justify-content:start;padding:8px 12px}
+option,optgroup{background:var(--panel2);color:white}
+.stage{position:relative;border-radius:20px;overflow:hidden;border:1px solid #ffffff18;isolation:isolate}
+#scene{height:clamp(270px,23vw,350px);position:relative}
+.backdrop,.backdrop>svg,canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.picker{position:absolute;top:14px;left:16px;background:#141426df;border-color:#ffffff35;gap:0;backdrop-filter:blur(10px)}
+.demos{left:auto;right:16px}
+.picker:after{content:"";width:6px;height:6px;transform:rotate(45deg);border:solid;border-width:0 1.5px 1.5px 0;margin:-3px 2px 0 0;pointer-events:none}
+.picker svg{pointer-events:none}
+.picker select,.add select{position:absolute;inset:0;appearance:none;width:100%;padding:0 25px 0 36px}
+.picker{width:144px;justify-content:start}
+.demos{width:128px}
+.item{position:absolute;transform:translate(-50%,-50%);height:auto;flex-direction:column;gap:1px;padding:0;user-select:none;touch-action:manipulation}
+.item:hover{background:none;z-index:1}
+.glyph{width:clamp(53px,5.4vw,80px);aspect-ratio:1;transition:transform .2s;filter:drop-shadow(1px 0 0 #fff5dc) drop-shadow(-1px 0 0 #fff5dc) drop-shadow(0 1px 0 #fff5dc) drop-shadow(0 -1px 0 #fff5dc) drop-shadow(0 4px 5px #100f25aa)}
+.glyph svg{width:100%;height:100%;overflow:visible}
+.item:hover .glyph,.item.firing .glyph{transform:scale(1.16) translateY(-4px)}
+.tag{display:flex;align-items:center;gap:6px;background:#101121e8;padding:4px 9px 4px 5px;border-radius:8px;border:1px solid #ffffff30;font-size:12px;white-space:nowrap;box-shadow:0 3px 7px #10101b55}
+.key{background:var(--c);color:#161523;font:bold 11px/17px system-ui;width:17px;border-radius:4px}
+.cap{max-width:8vw;overflow:hidden;text-overflow:ellipsis}
+.item:is(:hover,.firing) .tag{border-color:var(--c);box-shadow:0 0 14px var(--c)}
+.dense .glyph{width:min(4.6vw,56px)}
+.dense .tag{font-size:11px}
+.transport,.editor{background:var(--panel);border:1px solid #30313e;border-radius:16px;margin-top:14px}
+.transport{padding:15px 20px;justify-content:space-between;gap:12px}
+.transport label{color:#c3c4d3;gap:12px}
+.group{gap:6px}
+.group button,.tempo{background:var(--panel2);height:40px;border-radius:10px}
+.group button:hover,.mini:hover{background:#404253}
+button.primary{background:var(--accent);color:#22151c;min-width:95px;font-weight:750;font-size:15px}
+button.primary:hover{background:#ffb08d}
+#play:before{content:"";border:7px solid transparent;border-left:11px solid;border-right:none}
+#play.is-on:before{width:12px;height:12px;border:0;background:currentColor;border-radius:2px}
+#rec:before{content:"";border-radius:50%;background:#ff6174;width:11px;height:11px}
+#rec.is-armed,.mute.on{background:#792f46}
+#metro.on,.solo.on{background:#54418a;color:white}
+.tempo{gap:0}
+.tempo button{font-size:18px;color:var(--muted)}
+.tempo label{font-size:11px;gap:2px}
+#bpm{appearance:textfield;width:4ch;text-align:center;font:bold 16px system-ui;color:white;padding:0}
+#bpm::-webkit-inner-spin-button{appearance:none}
+input[type=range]{appearance:none;width:clamp(64px,8vw,130px);height:5px;border-radius:8px;margin:0;background:linear-gradient(to right,var(--purple) var(--fill,0%),#424456 var(--fill,0%));accent-color:var(--purple);padding:0}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;background:var(--purple)}
+#swingVal{width:4ch;font-size:12px}
+.editor{padding:0 20px 18px}
+.tools{gap:5px;color:var(--muted);height:66px}
+h2{margin:0 12px 0 0;font-size:17px;color:white;letter-spacing:-.4px}
+h2 svg{color:var(--purple);width:20px;height:20px}
+#random{margin-left:auto}
+.add{position:relative;width:125px;color:#cdbbff;border-color:#544775;background:#332b4b;margin-left:10px}
+.add select{padding:0;text-align:center;text-align-last:center}
+.scroll{overflow-x:auto}
+.track{display:grid;grid-template-columns:245px 1fr;gap:16px;align-items:center;min-width:740px}
+.thead{gap:5px;min-width:0}
+.tlabel{justify-content:start;flex:1;padding:0;white-space:nowrap;overflow:hidden}
+.tlabel span{overflow:hidden;text-overflow:ellipsis}
+.tlabel svg{width:31px;height:31px;flex:none}
+.tlabel:before{content:"";background:var(--c);width:4px;height:21px;border-radius:4px;flex:none}
+.mini{padding:0;width:25px;height:25px;border-radius:6px;color:var(--muted);background:#2b2c39;font-size:11px}
+.gear{background:none}
+.steps{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:5px;touch-action:pan-y}
+.step,.steps span{height:clamp(25px,3.2vh,36px);border-radius:6px;padding:0}
+.steps :nth-child(4n+1):not(:first-child){margin-left:4px}
+.steps :nth-child(4n):not(:last-child){margin-right:4px}
+.step{background:#323443;box-shadow:inset 0 1px #ffffff08}
+.step:nth-child(8n+5),.step:nth-child(8n+6),.step:nth-child(8n+7),.step:nth-child(8n+8){background:#3b3d50}
+.steps .on{background:var(--c);box-shadow:inset 0 2px #ffffff35,inset 0 -3px #0002}
+.step.playing,.step:hover{outline:2px solid white;outline-offset:-2px}
+.muted .steps,.step.off-len{opacity:.35}
+.ruler{color:#9597ae;font-size:11px;font-weight:600;text-align:center;user-select:none}
+.ruler>span{text-transform:uppercase;text-align:left;letter-spacing:1.3px;font-size:10px}
+.ruler .steps span{height:24px}
+.ruler .steps span:nth-child(4n+1){color:white}
+.ruler .steps .playing{color:var(--accent)}
+footer{text-align:center;color:#9496ae;font-size:12px;margin-top:14px}
+/* ---- Trigger animations (sub-parts move) ---- */
+.item.firing[data-anim=drip] .drop{animation:drip .5s ease-in}
+@keyframes drip{0%{transform:translateY(-10px);opacity:0}25%{opacity:1}100%{transform:translateY(16px);opacity:0}}
+
+.item.firing[data-anim=peck] .bird{animation:peck .5s ease}
+@keyframes peck{0%,100%{transform:translateX(0)}15%,45%,75%{transform:translateX(7px)}30%,60%{transform:translateX(0)}}
+
+.item.firing[data-anim=ring] .can,.item.firing[data-anim=ring] .lid,
+.item.firing[data-anim=ring] .bell,.item.firing[data-anim=ring] .glass{animation:ring .5s ease;transform-origin:center}
+@keyframes ring{0%{transform:scale(1) rotate(0)}20%{transform:scale(1.12) rotate(-4deg)}40%{transform:scale(.97) rotate(3deg)}60%{transform:scale(1.04) rotate(-2deg)}100%{transform:scale(1)}}
+
+.item.firing[data-anim=croak] .throat{animation:croak .45s ease;transform-origin:center bottom}
+@keyframes croak{0%,100%{transform:scale(1)}40%{transform:scaleX(1.18) scaleY(1.4)}}
+
+.item.firing[data-anim=chime] .tubes{animation:chime .9s ease;transform-origin:50% 18%}
+@keyframes chime{0%,100%{transform:rotate(0)}18%{transform:rotate(7deg)}48%{transform:rotate(-5deg)}74%{transform:rotate(3deg)}}
+
+.item.firing[data-anim=steam] .steam{animation:steam .7s ease-out}
+@keyframes steam{0%{transform:translateY(5px) scale(.6);opacity:0}30%{opacity:.95}100%{transform:translateY(-14px) scale(1.25);opacity:0}}
+
+.item.firing[data-anim=hoot] .owl{animation:hoot .5s ease}
+@keyframes hoot{0%,100%{transform:scale(1)}30%{transform:scale(1.08) translateY(-2px)}}
+
+.item.firing[data-anim=swing] .door{animation:swing .6s ease;transform-origin:14px 33px}
+@keyframes swing{0%{transform:rotateY(0)}30%{transform:rotateY(-55deg)}70%{transform:rotateY(12deg)}100%{transform:rotateY(0)}}
+
+.item.firing[data-anim=shake] .board{animation:shake .7s ease;transform-origin:32px 8px}
+@keyframes shake{0%,100%{transform:rotate(0)}20%{transform:rotate(-9deg)}40%{transform:rotate(7deg)}60%{transform:rotate(-4deg)}80%{transform:rotate(2deg)}}
+
+/* cricket stridulation: the hind leg rubs rapidly back and forth */
+.item.firing[data-anim=fiddle] .fiddle{animation:fiddle .55s ease;transform-origin:20px 34px}
+.item.firing[data-anim=fiddle] .bug{animation:fiddlebody .55s ease;transform-origin:30px 36px}
+@keyframes fiddle{
+  0%,100%{transform:rotate(0)}
+  12%{transform:rotate(-16deg)}24%{transform:rotate(-1deg)}36%{transform:rotate(-16deg)}
+  48%{transform:rotate(-1deg)}60%{transform:rotate(-15deg)}72%{transform:rotate(-2deg)}84%{transform:rotate(-12deg)}}
+@keyframes fiddlebody{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.5px)}}
+
+.item.firing[data-anim=snap] .twigtop{animation:snap .4s ease;transform-origin:30px 34px}
+@keyframes snap{0%{transform:rotate(0)}40%{transform:rotate(-18deg)}100%{transform:rotate(-10deg)}}
+
+.item.firing[data-anim=pulse] .glyph{animation:pulse .4s ease}
+@keyframes pulse{0%{filter:brightness(1)}40%{filter:brightness(1.8)}100%{filter:brightness(1)}}
+
+/* workshop + scene-addition anims; fill-box lets % origins track each sprite */
+.item [class]{transform-box:fill-box}
+
+.item.firing[data-anim=whack] .tool{animation:whack .35s ease-in;transform-origin:88% 85%}
+@keyframes whack{0%,100%{transform:rotate(0)}35%{transform:rotate(24deg)}55%{transform:rotate(20deg)}}
+
+.item.firing[data-anim=sawing] .tool{animation:sawing .55s ease}
+@keyframes sawing{0%,100%{transform:translate(0,0)}20%,60%{transform:translate(-7px,5px)}40%,80%{transform:translate(3px,-2px)}}
+
+.item.firing[data-anim=crank] .tool{animation:crank .5s ease;transform-origin:20% 80%}
+@keyframes crank{0%,100%{transform:rotate(0)}30%{transform:rotate(-26deg)}65%{transform:rotate(7deg)}}
+
+.item.firing[data-anim=zipline] .tape{animation:zipline .45s ease-in;transform-origin:100% 50%}
+@keyframes zipline{0%{transform:scaleX(1)}45%,60%{transform:scaleX(.12)}100%{transform:scaleX(1)}}
+
+.item.firing[data-anim=buzz] .tool{animation:buzz .5s linear}
+@keyframes buzz{0%,100%{transform:translate(0,0) rotate(0)}
+  12%{transform:translate(-1.3px,1px) rotate(-1deg)}25%{transform:translate(1.2px,-1px) rotate(1deg)}
+  37%{transform:translate(-1.2px,-1px) rotate(-1deg)}50%{transform:translate(1.3px,1px) rotate(1deg)}
+  62%{transform:translate(-1px,1.2px) rotate(-1deg)}75%{transform:translate(1px,-1.2px) rotate(1deg)}
+  87%{transform:translate(-1px,0) rotate(0)}}
+
+.item.firing[data-anim=kick] .tool{animation:kick .3s ease-out}
+@keyframes kick{0%{transform:translate(0,0) rotate(0)}25%{transform:translate(5px,-2px) rotate(4deg)}100%{transform:translate(0,0) rotate(0)}}
+
+.item.firing[data-anim=shakecan] .cang{animation:shakecan .5s ease;transform-origin:50% 85%}
+@keyframes shakecan{0%,100%{transform:translateX(0) rotate(0)}
+  15%{transform:translateX(-3px) rotate(-7deg)}35%{transform:translateX(3px) rotate(7deg)}
+  55%{transform:translateX(-2.5px) rotate(-6deg)}75%{transform:translateX(2px) rotate(4deg)}}
+
+.item.firing[data-anim=thud] .slab{animation:thud .45s ease-in;transform-origin:50% 100%}
+@keyframes thud{0%{transform:translateY(-15px)}45%{transform:translateY(0) scaleY(1)}
+  58%{transform:translateY(0) scaleY(.9)}75%{transform:translateY(-3px)}100%{transform:translateY(0)}}
+
+.item.firing[data-anim=caw] .head{animation:caw .5s ease;transform-origin:65% 90%}
+@keyframes caw{0%,100%{transform:rotate(0)}25%,55%{transform:rotate(-16deg)}}
+
+.item.firing[data-anim=slosh] .water{animation:slosh .6s ease;transform-origin:50% 50%}
+@keyframes slosh{0%,100%{transform:translateX(0) scaleY(1)}
+  20%{transform:translateX(-3px) scaleY(1.5)}45%{transform:translateX(3px) scaleY(.75)}
+  70%{transform:translateX(-2px) scaleY(1.2)}}
+
+.item.firing[data-anim=bark] .head{animation:bark .4s ease;transform-origin:70% 80%}
+@keyframes bark{0%,100%{transform:rotate(0)}15%{transform:rotate(-13deg)}35%{transform:rotate(0)}50%{transform:rotate(-10deg)}75%{transform:rotate(0)}}
+
+.item.firing[data-anim=bounce] .ball{animation:bounce .5s ease;transform-origin:50% 100%}
+@keyframes bounce{0%{transform:translateY(-11px)}40%{transform:translateY(8px) scale(1.06,.88)}
+  55%{transform:translateY(2px) scale(1,1)}75%{transform:translateY(-5px)}100%{transform:translateY(0)}}
+
+/* ---- Rack ---- */
+/* ---- Modal (per-item knobs) ---- */
+.modal.hidden{display:none}
+.modal{
+  position:fixed; inset:0; display:grid; place-items:center;
+  background:rgba(0,0,0,.5); z-index:20; backdrop-filter:blur(2px);
+}
+.modal .card{
+  background:var(--panel); border:1px solid var(--line); border-radius:14px;
+  padding:18px 20px; width:340px; box-shadow:0 18px 50px rgba(0,0,0,.6);
+  animation:cardin .18s ease;
+}
+@keyframes cardin{from{transform:translateY(10px) scale(.98);opacity:0}}
+.modal h3{margin:0 0 4px; display:flex; align-items:center; gap:8px}
+.modal .rename{
+  flex:1; min-width:0; font-size:16px; font-weight:700; color:var(--ink);
+  background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:5px 8px;
+}
+.modal .rename:focus{outline:none; border-color:var(--accent)}
+.modal h3 .ico{width:24px;height:24px}
+.modal h3 .ico svg{width:100%;height:100%}
+.modal .sub{color:var(--muted); font-size:12px; margin-bottom:14px}
+.modal .knob{display:grid; grid-template-columns:84px 1fr 40px; gap:10px; align-items:center; margin:9px 0}
+.modal .knob label{color:var(--muted); font-size:12px; text-transform:capitalize}
+.modal .knob input[type=range]{width:100%}
+.modal .knob .num{text-align:right}
+.modal .row{display:flex; gap:10px; align-items:center; margin-top:14px}
+.modal .row .btn{flex:1; text-align:center}
+.modal hr{border:none; border-top:1px solid var(--line); margin:14px 0}
+.chk{display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; margin:9px 0}
+
+/* ---- Toast ---- */
+.toast{
+  position:fixed; bottom:18px; left:50%; transform:translateX(-50%) translateY(20px);
+  background:var(--panel2); border:1px solid var(--line); color:var(--ink);
+  padding:10px 16px; border-radius:10px; opacity:0; pointer-events:none;
+  transition:.25s; z-index:30; box-shadow:0 8px 24px rgba(0,0,0,.5);
+}
+.toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+.modal{margin:auto;padding:0;border:none;background:none;overflow:auto}
+.modal:not([open]){display:none}
+.modal::backdrop{background:#090a13ad}
+.modal .card{max-width:94vw}
+.modal .row{flex-wrap:wrap}
+#deleteTrack{color:#ff8799}
+@media(max-width:1020px){
+  .transport{flex-wrap:wrap;justify-content:center;gap:16px 24px}
+  .editor{padding:0 10px 12px}
+  .track{grid-template-columns:205px 1fr;gap:8px}
+  .steps{gap:3px}
+  .tlabel{gap:4px;font-size:12px}
+  .tag{font-size:10px;gap:4px}
+}
+@media(max-width:780px){
+  main{width:96%}
+  header{height:60px;gap:5px}
+  strong{font-size:22px;gap:4px;margin-right:3px}
+  strong svg{width:25px}
+  .project{padding-left:6px;font-size:12px}
+  header>button,.tools button{font-size:0;gap:0;padding:6px}
+  #scene{height:auto;min-height:255px;display:grid;grid-template-columns:repeat(4,1fr);padding:60px 3px 10px;gap:6px 0}
+  .item{position:relative;left:auto!important;top:auto!important;transform:none;min-height:76px}
+  .glyph,.dense .glyph{width:51px}
+  .key{display:none}
+  .tag,.dense .tag{padding:3px 5px;font-size:10px}
+  .cap{max-width:19vw}
+  .transport{gap:14px 10px;padding:10px}
+  .transport label{font-size:11px;gap:5px}
+  .transport input[type=range]{width:13vw}
+  .group button,.tempo button{padding:0 8px;min-width:0}
+  button.primary{font-size:13px}
+  .tools{height:54px;gap:1px}
+  h2{font-size:14px;margin:0;gap:4px}
+  .add{font-size:11px;width:94px;margin-left:4px}
+  .add select{font-size:11px}
+  .track{min-width:615px;grid-template-columns:118px 1fr}
+  .thead,.ruler>span{position:sticky;left:0;background:var(--panel);gap:0}
+  .tlabel svg,.tlabel:before,h2 svg{display:none}
+  .mini{width:18px;background:none}
+  .tlabel{font-size:10px;color:var(--c)}
+  .steps :nth-child(n){margin:0!important}
+  footer{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.picker:after{margin-left:auto}
+.picker select{padding-left:38px}
+@media(max-width:780px){
+  .backdrop svg{width:200%;left:-50%}
+  .thead,.ruler>span{z-index:1}
+  .track{grid-template-columns:134px 1fr}
+}
+.backdrop:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 55% 36%,transparent 35%,#130e2b36 100%)}
+[data-scene=farm] .backdrop:after,[data-scene=backyard] .backdrop:after{background:linear-gradient(170deg,#402c6a50,transparent 60%,#2a1c525e),radial-gradient(ellipse at 62% 20%,#ffce7580,transparent 60%)}
+[data-scene=kitchen] .backdrop:after{background:linear-gradient(45deg,#41184a60,transparent 25%,#ffe29255 26%,#fff9c922 42%,transparent 42%,#51254752)}
+[data-scene=workshop] .backdrop:after{background:radial-gradient(ellipse at 50% 14%,#ffd48a44,transparent 40%,#120d255e)}
+@media(min-width:781px){
+  [data-scene=workshop]{height:clamp(345px,28vw,400px)}
+  [data-scene=workshop] .glyph{width:min(4.6vw,56px)}
+}
+@media(max-width:370px){
+  .tools button{padding:4px}
+  .tools h2{font-size:12px}
+  .transport{gap:12px 5px}
+  .group button,.tempo button{padding:0 5px}
+  .picker{left:6px}
+  .demos{right:6px;left:auto}
+}

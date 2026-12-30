@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plinker — Foley sequencer</title>
+  <link rel="icon" href="41a141050e90/assets/plinker.svg">
+  <link rel="stylesheet" href="41a141050e90/css/styles.css">
+</head>
+<body>
+<main>
+  <header>
+    <strong><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 17v7m8-14v20m8-26v32m8-23v15m8-12v6" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>Plinker</strong>
+    <div class="project">
+      <input id="name" aria-label="Project name" spellcheck="false">
+      <button popovertarget="files" title="Open project" data-icon="down"></button>
+      <div id="files" popover>
+        <select id="slotSel" aria-label="Load project"></select>
+        <button id="importBtn" data-icon="upload">Import project</button>
+      </div>
+    </div>
+    <button id="save" data-icon="save">Save</button>
+    <button class="outlined" popovertarget="exports" data-icon="download">Export</button>
+    <div id="exports" popover>
+      <button id="exportWav">WAV audio</button><button id="exportMp3">MP3 audio</button>
+      <button id="exportJson">Project file (.json)</button>
+    </div>
+  </header>
+  <section class="stage">
+    <div id="scene"></div>
+    <label class="picker" data-icon="land"><select id="sceneSel" aria-label="Scene"></select></label>
+    <label class="picker demos" data-icon="music"><select id="demoSel" aria-label="Play demo"></select></label>
+  </section>
+  <section class="transport">
+    <div class="group">
+      <button id="play" class="primary" title="Play / Stop (Space)">Play</button>
+      <button id="rec" title="Record with one bar count-in">Rec</button>
+      <button id="metro" title="Metronome" data-icon="metro"></button>
+    </div>
+    <div class="tempo">
+      <button id="slower" title="Decrease tempo">−</button>
+      <label><input id="bpm" aria-label="Tempo" type="number" min="40" max="240"> BPM</label>
+      <button id="faster" title="Increase tempo">+</button>
+    </div>
+    <label>Swing<input id="swing" type="range" min="0" max="60"><span id="swingVal"></span></label>
+    <label>Reverb<input id="reverb" type="range" min="0" max="100"></label>
+    <label data-icon="speaker"><input id="vol" aria-label="Volume" type="range" min="0" max="100"></label>
+  </section>
+  <section class="editor">
+    <div class="tools">
+      <h2 data-icon="grid">Sequencer</h2>
+      <button id="undo" title="Undo" data-icon="undo"></button>
+      <button id="redo" title="Redo" data-icon="redo"></button>
+      <button id="random" data-icon="dice">Randomize</button>
+      <button id="clear" data-icon="clear">Clear</button>
+      <label class="add outlined"><select id="addSel" aria-label="Add sound"></select></label>
+    </div>
+    <div class="scroll">
+      <div class="track ruler"><span>Sound</span><div class="steps" id="numbers"></div></div>
+      <div id="rack"></div>
+    </div>
+  </section>
+  <footer>Click or drag to edit steps · Press Space to play · Use letter keys to play sounds</footer>
+</main>
+<dialog id="popover" class="modal"></dialog>
+<div id="toast" class="toast" role="status"></div>
+<input id="fileInput" type="file" accept=".json,.plink.json" hidden>
+<script src="41a141050e90/js/vendor/lame.min.js"></script>
+<script type="module" src="41a141050e90/js/main.js"></script>
+</body>
+</html>
