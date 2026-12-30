@@ -4,9 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <title>Singing Bowls</title>
-<link rel="stylesheet" href="style.css?v=6dabfd3" />
+<link rel="stylesheet" href="style.css?v=d2debbe" />
 </head>
 <body>
+  <canvas id="world" aria-hidden="true"></canvas>
   <canvas id="stage"></canvas>
 
   <header id="topbar">
@@ -34,12 +35,6 @@
           <g class="ic-pause"><rect x="7" y="5.5" width="3.6" height="13" rx="1.1"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1.1"/></g>
         </svg>
       </button>
-      <button id="amb-btn" class="tgl" title="Ambient soundscape" aria-label="Toggle ambient soundscape">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M3 9c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 3-2"/>
-          <path d="M3 15c2.5 0 2.5 2 5 2s2.5-2 5-2 2.5 2 5 2 2.5-2 3-2"/>
-        </svg>
-      </button>
       <label class="vol" title="Volume">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8a4 4 0 0 1 0 8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
         <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Master volume" />
@@ -48,11 +43,25 @@
     </div>
   </header>
 
-  <div id="scenes" class="scenes" role="radiogroup" aria-label="Background scene">
-    <button class="scene active" data-scene="dusk"   title="Dusk"><span style="background:radial-gradient(circle at 40% 35%,#2a2350,#0b0a1c)"></span></button>
-    <button class="scene" data-scene="aurora" title="Aurora"><span style="background:radial-gradient(circle at 40% 35%,#1c6e5a,#0a1424)"></span></button>
-    <button class="scene" data-scene="ocean"  title="Ocean deep"><span style="background:radial-gradient(circle at 40% 35%,#1b5a86,#05101f)"></span></button>
-    <button class="scene" data-scene="cosmos" title="Cosmos"><span style="background:radial-gradient(circle at 40% 35%,#3a2a66,#04040c)"></span></button>
+  <div class="scene-dock">
+    <div class="scene-options">
+      <button id="amb-btn" aria-pressed="true" aria-label="Ambient soundscape">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9q2-4 5 0t5 0 5 0 5 0M2 15q2-4 5 0t5 0 5 0 5 0"/></svg>
+        <span>Ambience on</span>
+      </button>
+      <button id="motion-btn" aria-label="Scene motion" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h11a3 3 0 1 0-3-3M3 12h16a3 3 0 1 0-3-3M5 16h8a3 3 0 1 1-3 3"/></svg>
+        <span>Motion on</span>
+      </button>
+    </div>
+    <div id="scenes" class="scenes" role="group" aria-label="Background scene">
+      <button class="scene active" data-scene="dusk" title="Dusk" aria-label="Dusk"><svg viewBox="0 0 24 24"><path d="M3 16h18M6 20h12M6 13a6 6 0 0 1 12 0M12 2v2M3 6l2 2M21 6l-2 2"/></svg>Dusk</button>
+      <button class="scene" data-scene="storm" title="Storm" aria-label="Storm"><svg viewBox="0 0 24 24"><path d="M6 13a4 4 0 0 1 0-8 6 6 0 0 1 11 2 3 3 0 0 1 1 6H6M8 16l-2 4M13 16l-2 4M18 16l-2 4"/></svg>Storm</button>
+      <button class="scene" data-scene="river" title="River" aria-label="River"><svg viewBox="0 0 24 24"><path d="M2 10l6-7 5 6 4-5 5 6M3 12h18M9 12q-7 3 2 4t-5 5M14 12q-4 2 1 3t4 6"/></svg>River</button>
+      <button class="scene" data-scene="aurora" title="Aurora" aria-label="Aurora"><svg viewBox="0 0 24 24"><path d="M3 10v8M7 6v9M11 4v9M15 8v9M19 7v12M22 4v11"/></svg>Aurora</button>
+      <button class="scene" data-scene="ocean" title="Ocean" aria-label="Ocean"><svg viewBox="0 0 24 24"><path d="M3 17c7 2 9-19 18-9-7-1-5 8 0 9M3 21h18"/></svg>Ocean</button>
+      <button class="scene" data-scene="cosmos" title="Cosmos" aria-label="Cosmos"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><ellipse cx="12" cy="12" rx="11" ry="3" transform="rotate(-30 12 12)"/></svg>Cosmos</button>
+    </div>
   </div>
 
   <div id="hint" class="hint">
@@ -69,22 +78,22 @@
         <li><b>Damp</b> — rest your finger on a ringing bowl (press and hold still) to hush it, just as a hand on the rim stops a real bowl.</li>
         <li><b>Material</b> — switch metal / crystal / glass / ceramic up top; each rings differently.</li>
         <li>Bigger bowls on the left sound lower. Play several at once.</li>
-        <li><b>Wooden friend</b> — each scene keeps one wooden instrument at the lower right (temple fish, bamboo chimes, tongue drum, log drum). Tap it; drag across the chimes to strum.</li>
+        <li><b>Percussion</b> — try the temple fish at dusk, the frame drum in a storm, or the two pitches of the log drum in space. Strike the frame drum near the rim for a higher note. Drag across the river marimba, bamboo chimes, or ocean tongue drum.</li>
         <li><b>Auto-play</b> — the play button up top lets the bowls play themselves, slow and meditative.</li>
-        <li><b>Ambience</b> — the wave button toggles each scene's background soundscape; scenes also change the reverb around the bowls.</li>
+        <li><b>Motion</b> — turn scene animation on or off next to Ambience. It follows your device’s reduced-motion setting until you choose a preference.</li>
+        <li><b>Ambience</b> — use the switch above the scenes to fade the environment in or out. Bowls and percussion stay playable.</li>
       </ul>
       <p class="phys">Each bowl is synthesized live from its inharmonic vibration modes, with two slightly-detuned voices per mode for the gentle beating shimmer real bowls have.</p>
       <button id="help-close">Got it</button>
     </div>
   </div>
 
-  <div id="tap-to-start" class="tap-start">
-    <div class="ts-inner">
-      <div class="ts-ring"></div>
-      <p>tap to begin</p>
-    </div>
-  </div>
+  <button id="tap-to-start" class="tap-start">
+    <span class="ts-inner">Tap to begin</span>
+  </button>
 
-  <script src="app.js?v=6dabfd3"></script>
+  <script src="ambience.js?v=d2debbe"></script>
+  <script src="scenery/world.js?v=d2debbe"></script>
+  <script src="app.js?v=d2debbe"></script>
 </body>
 </html>
