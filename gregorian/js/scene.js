@@ -12,7 +12,8 @@ export class Scene {
     this.smooth = 0;
     this._buildCandles();
     this._resize();
-    window.addEventListener('resize', () => this._resize());
+    this.resizeObserver = new ResizeObserver(() => this._resize());
+    this.resizeObserver.observe(this.canvas);
     engine.onvoices = (n, drone) => { this.voiceCount = n; this.droneOn = drone; };
     this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     requestAnimationFrame((t) => this._tick(t));
@@ -26,19 +27,19 @@ export class Scene {
   _buildCandles() {
     const holder = document.getElementById('candles');
     holder.innerHTML = '';
-    // three banks: left, right, and a distant altar row
+    // Stagger the side tapers and leave the center of the altar open.
     const banks = [
-      { cls: 'bank-left', n: 5 },
-      { cls: 'bank-right', n: 5 },
-      { cls: 'bank-altar', n: 9 },
+      { cls: 'bank-left', heights: [24, 43, 31] },
+      { cls: 'bank-right', heights: [29, 41, 21] },
+      { cls: 'bank-altar', heights: [24, 31, 39, 39, 31, 24] },
     ];
     for (const bank of banks) {
       const div = document.createElement('div');
       div.className = 'candle-bank ' + bank.cls;
-      for (let i = 0; i < bank.n; i++) {
+      for (const height of bank.heights) {
         const c = document.createElement('div');
         c.className = 'candle';
-        c.style.setProperty('--h', (0.65 + Math.random() * 0.7).toFixed(2));
+        c.style.setProperty('--wax-height', height + 'px');
         c.style.setProperty('--fdur', (2.2 + Math.random() * 2.6).toFixed(2) + 's');
         c.style.setProperty('--fdel', (-Math.random() * 4).toFixed(2) + 's');
         c.innerHTML = '<div class="flame"></div><div class="stem"></div>';

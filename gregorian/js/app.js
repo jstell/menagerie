@@ -1,8 +1,8 @@
 // Schola Cantorum — UI wiring, vespers scheduler, recorder.
 
-import { Engine, NOTE_NAMES } from './audio.js?v=10f5158';
-import { Scene, hourFromClock } from './scene.js?v=10f5158';
-import { makePlaceholders, PHRASE_SPEC } from './placeholders.js?v=10f5158';
+import { Engine, NOTE_NAMES } from './audio.js?v=aa9d8f2';
+import { Scene, hourFromClock } from './scene.js?v=aa9d8f2';
+import { makePlaceholders, PHRASE_SPEC } from './placeholders.js?v=aa9d8f2';
 
 console.log('[schola] build v7');
 
@@ -448,11 +448,25 @@ function buildVespers() {
 
 // ------------------------------------------------------------------ keyboard
 
+function setNaveView(visible) {
+  document.body.classList.toggle('nave-view', visible);
+  $('#ui').inert = visible;
+  $('#restore-controls').hidden = !visible;
+  const target = visible ? $('#restore-controls') : $('#view-nave');
+  target.focus({ preventScroll: true });
+  if (visible) toast('Tap anywhere or press V to show controls.', 2000);
+  else $('#toast').classList.remove('show');
+}
+
 function buildKeyboard() {
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     if (/^(input|select|textarea)$/i.test(document.activeElement?.tagName || '')) return;
     const k = e.key.toLowerCase();
+    if (k === 'v') {
+      setNaveView($('#restore-controls').hidden);
+      return;
+    }
     const padIdx = PAD_KEYS.indexOf(k);
     if (padIdx >= 0) {
       const pad = document.querySelectorAll('#pads .pad')[padIdx];
@@ -467,6 +481,7 @@ function buildKeyboard() {
     } else if (k === 'a') {
       $('#antiphonal').click();
     } else if (k === 'escape') {
+      if (!$('#restore-controls').hidden) setNaveView(false);
       silence();
     }
   });
@@ -496,6 +511,8 @@ async function enter() {
   buildRecorder();
   buildVespers();
   buildKeyboard();
+  $('#view-nave').addEventListener('click', () => setNaveView(true));
+  $('#restore-controls').addEventListener('click', () => setNaveView(false));
   $('#silence').addEventListener('click', () => silence());
 
   window.schola = { engine, scene, debug: { chains, isAntiphonal: () => antiphonal } }; // console/debug handle

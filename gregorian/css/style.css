@@ -110,75 +110,35 @@ button { cursor: pointer; }
 
 /* Rose window — blooms as the room grows */
 .rose-window {
+  --diameter: calc(90px + var(--venue) * 130px);
   top: calc(4% - var(--venue) * 2%);
   left: 50%; width: 0; height: 0;
   transform: translateX(-50%);
 }
 .rose-window::before {
-  content: "";
-  position: absolute;
-  width: calc(90px + var(--venue) * 130px);
-  height: calc(90px + var(--venue) * 130px);
-  left: 50%; top: 0; transform: translateX(-50%);
-  border-radius: 50%;
+  border-radius: 50%; border: 3px solid #110b07;
+  content: ""; position: absolute; left: 50%; transform: translateX(-50%);
+  width: var(--diameter); height: var(--diameter); opacity: 1;
   background:
-    conic-gradient(from 0deg,
-      rgba(var(--shaft), 0.28) 0deg 12deg, rgba(0,0,0,0.75) 12deg 30deg,
-      rgba(var(--shaft), 0.24) 30deg 42deg, rgba(0,0,0,0.75) 42deg 60deg,
-      rgba(var(--shaft), 0.28) 60deg 72deg, rgba(0,0,0,0.75) 72deg 90deg,
-      rgba(var(--shaft), 0.24) 90deg 102deg, rgba(0,0,0,0.75) 102deg 120deg,
-      rgba(var(--shaft), 0.28) 120deg 132deg, rgba(0,0,0,0.75) 132deg 150deg,
-      rgba(var(--shaft), 0.24) 150deg 162deg, rgba(0,0,0,0.75) 162deg 180deg,
-      rgba(var(--shaft), 0.28) 180deg 192deg, rgba(0,0,0,0.75) 192deg 210deg,
-      rgba(var(--shaft), 0.24) 210deg 222deg, rgba(0,0,0,0.75) 222deg 240deg,
-      rgba(var(--shaft), 0.28) 240deg 252deg, rgba(0,0,0,0.75) 252deg 270deg,
-      rgba(var(--shaft), 0.24) 270deg 282deg, rgba(0,0,0,0.75) 282deg 300deg,
-      rgba(var(--shaft), 0.28) 300deg 312deg, rgba(0,0,0,0.75) 312deg 330deg,
-      rgba(var(--shaft), 0.24) 330deg 342deg, rgba(0,0,0,0.75) 342deg 360deg);
-  box-shadow: 0 0 60px rgba(var(--shaft), calc(0.15 + var(--pulse) * 0.3));
-  border: 3px solid rgba(0,0,0,0.8);
-  opacity: calc(0.35 + var(--venue) * 0.65);
-  transition: width 1.2s, height 1.2s, opacity 1.2s;
+    radial-gradient(circle, var(--gold-bright) 0 6%, #190f09 7% 11%, transparent 12% 49%, #170f0b 50% 54%, transparent 55% 62%, #160e08 63%),
+    repeating-conic-gradient(from -7.5deg, rgba(var(--shaft), 0.95) 0 15deg, #25140e 16deg 20deg, #983e24 21deg 25deg, #25140e 26deg 30deg);
+  outline: 1px solid rgba(var(--shaft), 0.42);
+  box-shadow: 0 0 24px rgba(var(--shaft), calc(0.42 + var(--pulse) * 0.3));
 }
 
 /* Arcades: dark stone pierced by arch-shaped openings.
    Deeper layers appear and stretch as the venue grows. */
 .arches {
   bottom: 0; top: auto;
-  background-repeat: repeat-x;
-  background-position: bottom center;
   transform-origin: bottom center;
   transition: opacity 1.2s, transform 1.2s, height 1.2s;
-  -webkit-mask-image: linear-gradient(to top, black 72%, transparent 100%);
-  mask-image: linear-gradient(to top, black 72%, transparent 100%);
+  background: linear-gradient(transparent, var(--stone-color) 13%);
+  -webkit-mask: url(arches.svg) center bottom / var(--w) 100% repeat-x;
+  mask: url(arches.svg) center bottom / var(--w) 100% repeat-x;
 }
-.arches.near {
-  height: calc(52% + var(--venue) * 30%);
-  --w: calc(220px + var(--venue) * 120px);
-  background-image:
-    radial-gradient(ellipse 32% 46% at 50% 22%, transparent 58%, var(--arch-near, #1d1712) 60%),
-    linear-gradient(to right, var(--arch-near, #1d1712) 0 14%, transparent 14% 86%, var(--arch-near, #1d1712) 86% 100%);
-  background-size: var(--w) 100%;
-  opacity: 0.95;
-}
-.arches.mid {
-  height: calc(38% + var(--venue) * 26%);
-  --w: calc(140px + var(--venue) * 70px);
-  background-image:
-    radial-gradient(ellipse 30% 42% at 50% 26%, transparent 56%, var(--arch-mid, #15100b) 58%),
-    linear-gradient(to right, var(--arch-mid, #15100b) 0 16%, transparent 16% 84%, var(--arch-mid, #15100b) 84% 100%);
-  background-size: var(--w) 100%;
-  opacity: calc(0.35 + var(--venue) * 0.6);
-}
-.arches.far {
-  height: calc(26% + var(--venue) * 22%);
-  --w: calc(90px + var(--venue) * 40px);
-  background-image:
-    radial-gradient(ellipse 28% 40% at 50% 30%, transparent 54%, var(--arch-far, #0d0a06) 56%),
-    linear-gradient(to right, var(--arch-far, #0d0a06) 0 18%, transparent 18% 82%, var(--arch-far, #0d0a06) 82% 100%);
-  background-size: var(--w) 100%;
-  opacity: calc(var(--venue) * 0.85);
-}
+.arches.near { --stone-color: var(--arch-far); height: calc(52% + var(--venue) * 30%); --w: calc(220px + var(--venue) * 120px); }
+.arches.mid { --stone-color: var(--arch-mid); height: calc(38% + var(--venue) * 26%); --w: calc(140px + var(--venue) * 70px); opacity: calc(0.35 + var(--venue) * 0.6); }
+.arches.far { --stone-color: var(--arch-near); height: calc(26% + var(--venue) * 22%); --w: calc(90px + var(--venue) * 40px); opacity: calc(var(--venue) * 0.85); }
 
 .floor {
   top: auto; bottom: 0; height: 26%;
@@ -266,28 +226,64 @@ button { cursor: pointer; }
   gap: 10px;
   transition: bottom 1.2s, transform 1.2s;
 }
-.candle { position: relative; width: 7px; }
+/* A dark shelf and brass sockets catch a thin edge of reflected light. */
+.candle-bank::before {
+  content: "";
+  position: absolute; inset: 100% -12px auto; height: 12px;
+  background: linear-gradient(#986331, #352010 12%, #100b08 32%, #25170e 50%, #0e0a08 62%);
+  clip-path: polygon(0 0, 100% 0, 90% 100%, 10% 100%);
+}
+.candle-bank::after {
+  content: ""; position: absolute; top: calc(100% + 12px); left: 0;
+  width: 100%; height: 100vh;
+  background: linear-gradient(90deg, #100b08, #211710 10%, #0f0b08 18% 82%, #211710 90%, #100b08);
+}
+.bank-altar .candle:nth-child(4) { margin-left: 32px; }
+.candle {
+  position: relative; width: 6px; padding-bottom: 7px;
+}
+.candle::after {
+  content: ""; position: absolute; inset: auto -4px 0; height: 9px;
+  background: linear-gradient(90deg, #2b190e, #bd8041 32%, #603813 55%, #1b100b 90%);
+  border-top: 1px solid #d5984c;
+  clip-path: polygon(0 0, 100% 0, 90% 30%, 65% 46%, 65% 78%, 95% 100%, 5% 100%, 35% 78%, 35% 46%, 10% 30%);
+}
 .candle .stem {
-  width: 7px; height: calc(34px * var(--h, 1));
-  background: linear-gradient(to right, #d8c9a3, #f3e6c4 45%, #b7a179);
-  border-radius: 2px;
+  height: var(--wax-height);
+  background:
+    linear-gradient(#ffe1a1, #eea45399 12%, #73391233 30%, #24130ccc 100%),
+    linear-gradient(90deg, #764522, #cf9d61 38%, #916338 72%, #543119);
+  border-radius: 45% 30% 0 0 / 1px 2px 0 0;
+}
+.candle::before {
+  content: ""; position: absolute; top: -13px; left: 50%;
+  width: 80px; height: 90px; transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse, #ffca67aa, #ff8c2638 22%, #f56d1112 44%, transparent 70%);
+  opacity: calc(0.55 * var(--glow-mul) + 0.32 * var(--pulse));
+  pointer-events: none;
 }
 .candle .flame {
-  position: absolute; bottom: calc(34px * var(--h, 1) - 2px); left: 50%;
-  width: 9px; height: 16px;
-  transform: translateX(-50%);
-  background: radial-gradient(ellipse at 50% 75%, #fff6d8 0%, #ffd27a 42%, #ff9a3c 68%, rgba(255,110,30,0) 100%);
-  border-radius: 50% 50% 46% 46% / 62% 62% 38% 38%;
-  filter: blur(0.4px);
-  animation: flicker var(--fdur, 3s) ease-in-out var(--fdel, 0s) infinite;
-  box-shadow: 0 0 calc(12px + 10px * var(--glow-mul, 1)) calc(4px + 3px * var(--glow-mul, 1))
-    rgba(255, 170, 80, calc((0.2 + var(--pulse) * 0.5) * var(--glow-mul, 1)));
+  position: absolute; bottom: calc(100% + 1px); left: 0;
+  width: 6px; height: 15px;
+  transform-origin: 50% 100%;
+  background:
+    radial-gradient(ellipse at 50% 70%, #fffce4 0 18%, transparent 44%),
+    linear-gradient(#ff8b25, #ffdc77 47%, #ffb239 79%, #954320 95%);
+  border-radius: 80% 20% 50% 50% / 75% 72% 28% 25%;
+  box-shadow: 0 0 4px #ffb43a99;
+  animation: flicker var(--fdur) ease-in-out var(--fdel) infinite;
+}
+.candle .flame::after {
+  content: ""; position: absolute; bottom: -2px; left: 2px;
+  width: 1px; height: 4px; background: #532311; transform: rotate(-9deg);
 }
 @keyframes flicker {
-  0%, 100% { transform: translateX(-50%) scale(1) rotate(0deg); }
-  22% { transform: translateX(-54%) scale(1.06, 0.94) rotate(-3deg); }
-  48% { transform: translateX(-47%) scale(0.94, 1.08) rotate(2.5deg); }
-  74% { transform: translateX(-51%) scale(1.03, 0.97) rotate(-1.5deg); }
+  0%, 100% { transform: rotate(-3deg); }
+  17% { transform: rotate(4deg) scaleY(0.94); }
+  29% { transform: rotate(-6deg) scaleY(1.04); }
+  52% { transform: rotate(-1deg) scaleY(0.97); }
+  61% { transform: rotate(6deg) scaleY(0.88); }
+  78% { transform: rotate(1deg) scaleY(1.06); }
 }
 
 /* Breathing glow, tied to the audio level */
@@ -783,25 +779,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     overflow: hidden;
     box-shadow: 0 1px #c9a22755, 0 5px 14px #0006;
   }
-  #scene .arches {
-    background: var(--stone-color);
-    -webkit-mask: url(arches.svg) center bottom / var(--w) 100% repeat-x;
-    mask: url(arches.svg) center bottom / var(--w) 100% repeat-x;
-  }
-  .arches.near { --stone-color: var(--arch-far); height: calc(88% + 24% * var(--venue)); --w: calc(9rem + 4rem * var(--venue)); }
-  .arches.mid { --stone-color: var(--arch-mid); height: calc(63% + 20% * var(--venue)); --w: calc(6rem + 3rem * var(--venue)); }
-  .arches.far { --stone-color: var(--arch-near); height: calc(42% + 14% * var(--venue)); --w: calc(4rem + 2rem * var(--venue)); }
+  .arches.near { height: calc(88% + 24% * var(--venue)); --w: calc(9rem + 4rem * var(--venue)); }
+  .arches.mid { height: calc(63% + 20% * var(--venue)); --w: calc(6rem + 3rem * var(--venue)); }
+  .arches.far { height: calc(42% + 14% * var(--venue)); --w: calc(4rem + 2rem * var(--venue)); }
   .rose-window {
     z-index: 1; top: 12%;
     --diameter: calc(var(--nave-height) * (0.27 + var(--venue) * 0.23));
-  }
-  .rose-window::before {
-    width: var(--diameter); height: var(--diameter); opacity: 1;
-    background:
-      radial-gradient(circle, var(--gold-bright) 0 6%, #190f09 7% 11%, transparent 12% 49%, #170f0b 50% 54%, transparent 55% 62%, #160e08 63%),
-      repeating-conic-gradient(from -7.5deg, rgba(var(--shaft), 0.95) 0 15deg, #25140e 16deg 20deg, #983e24 21deg 25deg, #25140e 26deg 30deg);
-    outline: 1px solid rgba(var(--shaft), 0.42);
-    box-shadow: 0 0 24px rgba(var(--shaft), calc(0.42 + var(--pulse) * 0.3));
   }
   .floor { height: 20%; background: linear-gradient(transparent, #0c0805 64%); }
   .bank-left, .bank-right { bottom: 6%; transform: scale(0.67); transform-origin: bottom; }
@@ -824,4 +807,34 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 @media (max-height: 500px) {
   #scene { position: relative; }
   html { scroll-padding-top: 0.6rem; }
+}
+
+/* Keep the instrument in place so returning preserves the player's scroll position. */
+body.nave-view[data-started="yes"] { overflow: hidden; }
+.nave-view #ui { visibility: hidden; }
+.nave-view .rose-window { top: 11%; z-index: 1; }
+.nave-view #verba { z-index: 2; }
+.nave-view .arches.near { height: calc(93% + 12% * var(--venue)); --w: min(72vw, 42rem); }
+.nave-view .arches.mid { height: calc(66% + 16% * var(--venue)); --w: min(49vw, 30rem); }
+.nave-view .arches.far { height: calc(42% + 20% * var(--venue)); --w: min(34vw, 20rem); }
+.nave-view .bank-left, .nave-view .bank-right { transform: scale(1.45); transform-origin: bottom; }
+.nave-view .bank-altar { transform: translateX(-50%) scale(calc(1.1 - var(--venue) * 0.35)); transform-origin: bottom; }
+.nave-view #scene {
+  position: fixed; inset: 0; height: auto; overflow: hidden;
+}
+#restore-controls {
+  position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12;
+  background: transparent; border: none; touch-action: pinch-zoom;
+}
+#restore-controls:focus-visible { outline-offset: -2px; }
+.nave-view #toast { bottom: calc(1rem + env(safe-area-inset-bottom)); }
+@media (max-width: 900px), (max-height: 500px) {
+  #view-nave span { display: none; }
+  #view-nave { flex: 1; min-height: 2.75rem; line-height: 1; border: none; background: none; color: var(--gold-bright); }
+  .performance-nav a { font-size: clamp(0.8rem, 3.6vw, 1rem); }
+  #silence { padding-inline: 0.25rem; }
+  .nave-view::before { content: ""; display: block; height: calc(var(--nave-height) + var(--nave-top)); }
+  .nave-view .rose-window { --diameter: min(32vw, calc(18dvh + 9dvh * var(--venue))); }
+  .nave-view .bank-left, .nave-view .bank-right { bottom: 12%; transform: none; }
+  .nave-view .bank-altar { bottom: 24%; transform: translateX(-50%) scale(0.72); }
 }
