@@ -19,7 +19,7 @@
                 </div>
                 <button id="start-btn">Touch to Begin</button>
                 <button id="kids-start-btn">&#127926; Kids Mode</button>
-                <div id="build-info">2026-11-17 23:15 UTC (c15c6ae)</div>
+                <div id="build-info">2027-01-01 01:05 UTC (807e8fd)</div>
             </div>
         </div>
 
@@ -46,6 +46,7 @@
             <canvas id="particle-canvas"></canvas>
 
             <!-- Air Mode hand cursors + hint -->
+            <div id="depth-readout" hidden></div>
             <div id="air-cursors"></div>
             <div id="air-hint">Show your hand to the camera &#128075;</div>
             <button id="air-cam-toggle" title="Show/hide camera view">&#128065; CAM</button>
@@ -81,14 +82,170 @@
 
         <!-- Controls Panel -->
         <div id="controls-panel">
-            <button id="toggle-controls" class="toggle-btn" title="Toggle Controls">
-                <span class="arrow">&#9650;</span>
-            </button>
-
-            <div id="controls-inner">
+            <div class="dock-bar">
+                <div role="tablist" aria-label="Instrument panels" id="dock-tabs">
+                    <button role="tab" id="controls-tab" aria-controls="controls-inner" aria-selected="true">Controls</button>
+                    <button role="tab" id="lab-toggle" aria-controls="lab" aria-selected="false" tabindex="-1">Synth Lab</button>
+                    <button role="tab" id="create-toggle" aria-controls="create" aria-selected="false" tabindex="-1">Create</button>
+                    <button role="tab" id="expression-toggle" aria-controls="expression" aria-selected="false" tabindex="-1">Expression</button>
+                </div>
+                <button id="toggle-controls" aria-expanded="true" aria-label="Collapse panel" title="Collapse panel">
+                    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M3 6l5 5 5-5" stroke="currentColor" stroke-width="1.8" fill="none"/>
+                    </svg>
+                </button>
+            </div>
+            <section id="create" role="tabpanel" aria-labelledby="create-toggle" hidden>
+                <nav aria-label="Creation tools">
+                    <button data-tool="ghosts" aria-pressed="true">Ghost Hands</button>
+                    <button data-tool="paint">Paint</button>
+                    <button data-tool="export">Export</button>
+                    <button id="silence" title="Pause ghosts and paintings (Escape)">Pause all</button>
+                </nav>
+                <div id="ghosts" class="studio-page">
+                    <fieldset>
+                        <legend>Gesture recorder</legend>
+                        <button id="ghost-rec">● Record</button>
+                        <button id="ghost-play" disabled>Pause</button>
+                        <button id="ghost-clear" disabled>Clear</button>
+                        <p id="ghost-status" role="status">Record fingers, mouse or Air gestures. Play back with the current sound.</p>
+                        <progress id="ghost-progress" max="1" value="0"></progress>
+                    </fieldset>
+                    <fieldset>
+                        <legend>Layers</legend>
+                        <div id="ghost-list">Each new layer follows the first loop.</div>
+                    </fieldset>
+                </div>
+                <div id="paint" class="studio-page" hidden>
+                    <fieldset>
+                        <legend>Sound painting</legend>
+                        <div id="brushes">
+                            <button data-brush="play" aria-pressed="true">Play</button>
+                            <button data-brush="path">Path</button>
+                            <button data-brush="steps">Arpeggio</button>
+                            <button data-brush="bounce">Throw</button>
+                            <button data-brush="move">Move</button>
+                            <button data-brush="erase">Erase</button>
+                        </div>
+                        <p id="paint-tip">Choose Path to draw a looping melody or tap to hold a note.</p>
+                    </fieldset>
+                    <fieldset>
+                        <legend>Canvas</legend>
+                        <label>Speed <input id="paint-speed" type="range" min="25" max="200" value="100" step="5"><output id="paint-rate">1×</output></label>
+                        <button id="paint-play" disabled>Pause</button>
+                        <button id="paint-undo" disabled>Remove last</button>
+                        <button id="paint-clear" disabled>Clear</button>
+                    </fieldset>
+                </div>
+                <div id="export" class="studio-page" hidden>
+                    <fieldset>
+                        <legend>Performance</legend>
+                        <div id="export-controls"></div>
+                        <p id="export-tip">Record the performance with or without visuals. Camera footage and controls stay private.</p>
+                    </fieldset>
+                    <fieldset>
+                        <legend>Preview</legend>
+                        <video id="preview" controls playsinline hidden></video>
+                        <p id="preview-tip">Stop recording to preview and save your take.</p>
+                    </fieldset>
+                </div>
+            </section>
+            <section id="expression" role="tabpanel" aria-labelledby="expression-toggle" hidden>
+                <fieldset>
+                    <legend><label><input type="checkbox" id="depth-on"> 3D expression</label></legend>
+                    <label>Depth controls
+                        <select id="depth-target">
+                            <option value="tone">Brightness</option>
+                            <option value="morph">Wave A → B</option>
+                            <option value="vibrato">Vibrato</option>
+                        </select>
+                    </label>
+                    <label for="depth">Far <input type="range" id="depth" value="50" min="0" max="100"> Near</label>
+                    <p id="depth-tip">Use the wheel over the playing area, this slider or pen pressure.</p>
+                </fieldset>
+                <fieldset>
+                    <legend>Air gestures</legend>
+                    <label><input type="checkbox" id="pinch"> Pinch to play</label>
+                    <label><input type="checkbox" id="tilt" checked> Tilt wrist for vibrato</label>
+                    <label><input type="checkbox" id="spread" checked> Spread fingers for harmonics</label>
+                    <button id="calibrate" class="rec-btn">Set neutral</button>
+                    <span id="air-status" role="status">Turn on AIR to track hands.</span>
+                </fieldset>
+                <fieldset>
+                    <legend>Space &amp; light</legend>
+                    <label><input type="checkbox" id="spatial"> Spatial audio</label>
+                    <p>Use headphones to hear each note move in space.</p>
+                    <label>Scene
+                        <select id="scene">
+                            <option value="classic">Classic</option>
+                            <option value="nebula">Nebula</option>
+                            <option value="portal">Portal</option>
+                            <option value="aurora">Aurora</option>
+                        </select>
+                    </label>
+                    <p>Choose a palette in Visuals.</p>
+                </fieldset>
+            </section>
+            <section id="lab" role="tabpanel" aria-labelledby="lab-toggle" hidden>
+                <nav aria-label="Synth Lab panels">
+                    <button data-panel="tone" aria-pressed="true">Tone</button>
+                    <button data-panel="shape">Envelopes</button>
+                    <button data-panel="draw">Draw</button>
+                    <button data-panel="patches">Presets</button>
+                    <label><input id="lab-enabled" type="checkbox"> Synth on</label>
+                </nav>
+                <div id="tone" class="lab-page">
+                    <fieldset><legend>Oscillator A</legend><div id="osc-a"></div></fieldset>
+                    <fieldset><legend>Oscillator B</legend><div id="osc-b"></div></fieldset>
+                    <fieldset><legend>Low-pass filter</legend><div id="filter-controls"></div></fieldset>
+                    <fieldset><legend>Modulation · LFO</legend><div id="mod-controls"></div></fieldset>
+                </div>
+                <div id="shape" class="lab-page" hidden>
+                    <fieldset><legend>Volume · next note</legend><div id="amp-envelope"></div></fieldset>
+                    <fieldset><legend>Filter · next note</legend><div id="filter-envelope"></div></fieldset>
+                </div>
+                <div id="draw" class="lab-page" hidden>
+                    <canvas id="wave-editor" width="1024" height="240" aria-label="Draw one waveform cycle"></canvas>
+                    <div><strong id="wave-source"></strong>
+                        <p>Draw to reshape one cycle.</p>
+                        <button id="wave-use">Use custom wave on A</button>
+                        <button id="wave-reset">Reset to sine</button>
+                    </div>
+                </div>
+                <div id="patches" class="lab-page" hidden>
+                    <fieldset><legend>Starting points</legend>
+                        <button id="lab-pluck">Glass pluck</button>
+                        <button id="lab-pad">Slow bloom</button>
+                        <button id="lab-random">Randomize</button>
+                        <button id="lab-mutate">Mutate</button>
+                        <button id="lab-reset">Reset synth</button>
+                    </fieldset>
+                    <fieldset><legend>My sounds · this browser</legend>
+                        <input id="patch-name" maxlength="40" placeholder="New sound name" aria-label="Sound name">
+                        <button id="patch-save">Save</button><br>
+                        <select id="patch-list" aria-label="Saved sounds"></select>
+                        <button id="patch-load">Load</button>
+                        <button id="patch-delete">Delete</button>
+                        <p id="patch-status" role="status"></p>
+                    </fieldset>
+                </div>
+            </section>
+            <div id="controls-inner" role="tabpanel" aria-labelledby="controls-tab">
                 <!-- Waveform Selection -->
                 <div class="control-group waveform-group">
-                    <label class="group-label">Waveform</label>
+                    <div class="sound-picker select-wrapper">
+                        <label for="sound-select" class="group-label">Sound</label>
+                        <select id="sound-select">
+                            <option value="wave">Waveform</option>
+                            <option value="current">Current synth</option>
+                            <option value="drawn">Drawn wave</option>
+                            <optgroup label="Synth Lab">
+                                <option value="pluck">Glass pluck</option>
+                                <option value="pad">Slow bloom</option>
+                            </optgroup>
+                            <optgroup id="sound-saved" label="My sounds" hidden></optgroup>
+                        </select>
+                    </div>
                     <div class="waveform-buttons waveform-buttons-4col" id="waveform-buttons">
                         <button class="wave-btn active" data-wave="sine" title="Sine">
                             <svg viewBox="0 0 40 20"><path d="M0,10 Q10,0 20,10 Q30,20 40,10" fill="none" stroke="currentColor" stroke-width="2"/></svg>
@@ -174,11 +331,8 @@
                             <option value="11">B</option>
                         </select>
                     </div>
-                    <div class="effect-control snap-control" id="snap-control" style="margin-top: 6px;" title="How strongly notes pull toward the scale. 100% = hard snap, lower = glide between notes but land in tune">
-                        <label>Snap</label>
-                        <input type="range" id="snap-strength" min="0" max="100" value="100">
-                        <span class="val" id="snap-val">100%</span>
-                    </div>
+                    <label class="gravity-label" for="gravity">Gravity <output id="gravity-val">Free</output></label>
+                    <input type="range" id="gravity" value="100" min="0" max="100" disabled>
                 </div>
 
                 <!-- Effects -->
@@ -322,13 +476,16 @@
                 </div>
 
                 <!-- Record / Export -->
-                <div class="control-group">
+                <div class="control-group" id="record-group">
                     <label class="group-label">Record / Export</label>
+                    <div id="record-tools">
+                    <label class="video-mode"><input type="checkbox" id="video-mode"> Include visuals</label>
                     <div class="record-controls">
                         <button id="record-btn" class="rec-btn" title="Record">&#9679; REC</button>
                         <button id="play-btn" class="rec-btn" title="Play Recording" disabled>&#9654; PLAY</button>
                         <button id="download-btn" class="rec-btn" title="Download" disabled>&#11015; SAVE</button>
                         <span id="rec-timer" class="rec-timer">0:00</span>
+                    </div>
                     </div>
                 </div>
 
@@ -442,6 +599,6 @@
         <div id="toast"></div>
     </div>
 
-    <script src="aetheremin.js?v=c15c6ae"></script>
+    <script src="aetheremin.js?v=807e8fd"></script>
 </body>
 </html>

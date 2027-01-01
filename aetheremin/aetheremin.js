@@ -127,7 +127,6 @@
 
     // Recording
     let mediaRecorder = null;
-    let recordedChunks = [];
     let isRecording = false;
     let recordStartTime = 0;
     let recTimerInterval = null;
@@ -587,8 +586,143 @@
     // WAVEFORM HELPERS
     // =======================================================
 
-    function applyWaveformToOsc(osc, wave) {
+    // Synth Lab. Each note owns its envelopes, independent of pointer volume.
+    const synthWaves = ['sine', 'triangle', 'sawtooth', 'square', 'drawn'];
+    const defaultCycle = () => Array.from({ length: 128 }, (_, i) => Math.sin(i * Math.PI / 64));
+    const synthDefaults = {
+        waveB: 'triangle', tuneA: 0, tuneB: 0, fineA: 0, fineB: 7, mix: 0,
+        cutoff: 12000, resonance: 0, sweep: 0,
+        target: 'filter', rate: 4, depth: 0,
+        attack: 10, decay: 200, sustain: 100, release: 100,
+        fAttack: 10, fDecay: 400, fSustain: 20, fRelease: 200
+    };
+    let patch = { ...synthDefaults };
+    let cycle = defaultCycle();
+    let drawnWave;
+    let renderWaveEditor;
+
+    // Keep the custom buffer intact while auditioning other oscillator shapes.
+    function editorCycle() {
+        if (currentWaveform === 'drawn') return cycle;
+        return Array.from({ length: cycle.length }, (_, i) => {
+            const phase = i / cycle.length;
+            switch (currentWaveform) {
+                case 'triangle': return 1 - 4 * Math.abs((phase + 0.25) % 1 - 0.5);
+                case 'sawtooth': return 2 * (phase - Math.floor(phase + 0.5));
+                case 'square': return phase < 0.5 ? 1 : -1;
+                default: return Math.sin(2 * Math.PI * phase);
+            }
+        });
+    }
+
+    function compileCycle() {
+        // Project one cycle onto the harmonics used by Web Audio, omitting DC.
+        const real = new Float32Array(cycle.length / 2);
+        const imag = new Float32Array(real.length);
+        for (let k = 1; k < real.length; k++) {
+            for (let i = 0; i < cycle.length; i++) {
+                const phase = 2 * Math.PI * k * i / cycle.length;
+                real[k] += cycle[i] * Math.cos(phase);
+                imag[k] += cycle[i] * Math.sin(phase);
+            }
+        }
+        drawnWave = audioCtx.createPeriodicWave(real, imag);
+    }
+
+    function startEnvelope(param, peak, attack, decay, sustain, release) {
+        const start = audioCtx.currentTime;
+        const top = start + attack / 1000;
+        const end = top + decay / 1000;
+        const level = peak * sustain / 100;
+        param.setValueAtTime(0, start);
+        param.linearRampToValueAtTime(peak, top);
+        param.linearRampToValueAtTime(level, end);
+        return now => {
+            // Anchor early releases on the current segment, even mid-attack.
+            const held = now < top ? peak * (now - start) / (top - start)
+                : now < end ? peak + (level - peak) * (now - top) / (end - top) : level;
+            param.cancelScheduledValues(now);
+            param.linearRampToValueAtTime(held, now);
+            param.linearRampToValueAtTime(0, now + release / 1000);
+        };
+    }
+
+    function createSynth(osc, vibGain, output, instrument) {
+        const b = audioCtx.createOscillator();
+        const aMix = audioCtx.createGain();
+        const bMix = audioCtx.createGain();
+        const filter = audioCtx.createBiquadFilter();
+        const amp = audioCtx.createGain();
+        const tremolo = audioCtx.createGain();
+        const lfo = audioCtx.createOscillator();
+        const mod = audioCtx.createGain();
+        vibGain.connect(b.frequency);
+        osc.connect(aMix).connect(filter);
+        b.connect(bMix).connect(filter);
+        filter.connect(amp).connect(tremolo).connect(output);
+        lfo.connect(mod);
+
+        function update(initial = false) {
+            const p = instrument?.patch ?? patch;
+            const smooth = (param, value) => {
+                if (initial) param.value = value;
+                else param.setTargetAtTime(value, audioCtx.currentTime, 0.008);
+            };
+            applyWaveformToOsc(b, p.waveB, instrument?.waveTable);
+            smooth(osc.detune, p.tuneA * 100 + p.fineA);
+            smooth(b.detune, p.tuneB * 100 + p.fineB);
+            smooth(aMix.gain, 1 - p.mix / 100);
+            smooth(bMix.gain, p.mix / 100);
+            smooth(filter.frequency, p.cutoff);
+            smooth(filter.Q, p.resonance);
+            smooth(lfo.frequency, p.rate);
+            mod.disconnect();
+            const depth = p.depth / 100;
+            tremolo.gain.value = p.target === 'volume' ? 1 - depth / 2 : 1;
+            if (p.target === 'pitch') {
+                mod.gain.value = depth * 100;
+                mod.connect(osc.detune);
+                mod.connect(b.detune);
+            } else if (p.target === 'filter') {
+                mod.gain.value = depth * 2400;
+                mod.connect(filter.detune);
+            } else {
+                mod.gain.value = depth / 2;
+                mod.connect(tremolo.gain);
+            }
+        }
+        const p = instrument?.patch ?? { ...patch };
+        const releaseAmp = startEnvelope(amp.gain, 1, p.attack, p.decay, p.sustain, p.release);
+        const releaseFilter = startEnvelope(filter.detune, p.sweep * 100,
+            p.fAttack, p.fDecay, p.fSustain, p.fRelease);
+        update(true);
+        b.start();
+        lfo.start();
+        return {
+            b, update,
+            mix(amount) {
+                aMix.gain.setTargetAtTime(1 - amount, audioCtx.currentTime, 0.018);
+                bMix.gain.setTargetAtTime(amount, audioCtx.currentTime, 0.018);
+            },
+            release(now) {
+                releaseAmp(now);
+                releaseFilter(now);
+                const stop = now + p.release / 1000;
+                for (const source of [osc, b, lfo]) source.stop(stop);
+                return p.release;
+            },
+            disconnect() {
+                for (const node of [b, aMix, bMix, filter, amp, tremolo, lfo, mod]) node.disconnect();
+            }
+        };
+    }
+
+    function applyWaveformToOsc(osc, wave, table = drawnWave) {
         if (!osc) return;
+        if (wave === 'drawn') {
+            osc.setPeriodicWave(table);
+            return;
+        }
         if (ANIMAL_WAVES.includes(wave)) {
             const baseType = ANIMAL_OSC_TYPES[wave];
             if (baseType) {
@@ -601,8 +735,20 @@
         }
     }
 
+    let lastSynthWave = 'sine';
+    function showSoundSource() {
+        const synth = $('lab-enabled').checked;
+        if (synth && synthWaves.includes(currentWaveform)) lastSynthWave = currentWaveform;
+        const drawn = currentWaveform === 'drawn';
+        $('sound-select').value = synth ? 'current' : drawn ? 'drawn' : 'wave';
+    }
+
     function selectWaveform(wave) {
         currentWaveform = wave;
+        showSoundSource();
+        renderWaveEditor?.();
+        if (!synthWaves.includes(wave)) enableSynth(false);
+        if ($('lab-waveA')) $('lab-waveA').value = synthWaves.includes(wave) ? wave : '';
         document.querySelectorAll('.wave-btn').forEach(b => {
             b.classList.toggle('active', b.dataset.wave === wave);
         });
@@ -614,7 +760,7 @@
             if (kidsMicBtn) kidsMicBtn.classList.toggle('active', wave === 'sample');
         }
         for (const voice of voices.values()) {
-            if (voice.osc) applyWaveformToOsc(voice.osc, wave);
+            if (!voice.instrument && voice.osc) applyWaveformToOsc(voice.osc, wave);
             // Note: switching to/from sample mid-touch takes effect on next touch
         }
     }
@@ -623,7 +769,18 @@
     // VOICE MANAGEMENT (Multi-touch polyphony)
     // =======================================================
 
-    function createVoice(pointerId) {
+    // Pin the source and synth settings without duplicating sample buffers.
+    // Effects, scale, and spatial controls remain shared across the performance.
+    function snapshotSound() {
+        return {
+            wave: currentWaveform, waveTable: drawnWave,
+            patch: $('lab-enabled').checked ? { ...patch } : null,
+            mic: currentWaveform === 'sample' ? micSampleBuffer : null
+        };
+    }
+
+    function createVoice(pointerId, instrument = null) {
+        const wave = instrument?.wave ?? currentWaveform;
         const gain = audioCtx.createGain();
         gain.gain.setValueAtTime(0, audioCtx.currentTime);
 
@@ -634,10 +791,10 @@
         vibGain.gain.value = 0;
         vibOsc.start();
 
-        let osc = null, srcNode = null;
+        let osc = null, srcNode = null, animalChain = null, synth = null;
 
-        const animalBuf = ANIMAL_WAVES.includes(currentWaveform) ? animalSampleBuffers[currentWaveform] : null;
-        const sampleBuf = currentWaveform === 'sample' ? micSampleBuffer : animalBuf;
+        const animalBuf = ANIMAL_WAVES.includes(wave) ? animalSampleBuffers[wave] : null;
+        const sampleBuf = wave === 'sample' ? instrument?.mic ?? micSampleBuffer : animalBuf;
 
         if (sampleBuf) {
             // Sample-based voice: loop buffer, pitch via playbackRate
@@ -652,41 +809,35 @@
         } else {
             // Oscillator-based voice
             osc = audioCtx.createOscillator();
-            applyWaveformToOsc(osc, currentWaveform);
+            applyWaveformToOsc(osc, wave, instrument?.waveTable);
             osc.frequency.value = 440;
             vibOsc.connect(vibGain);
             vibGain.connect(osc.frequency);
 
-            const animalChain = ANIMAL_WAVES.includes(currentWaveform)
-                ? buildAnimalChain(currentWaveform, osc) : null;
+            animalChain = ANIMAL_WAVES.includes(wave)
+                ? buildAnimalChain(wave, osc) : null;
 
+            synth = !kidsMode && (instrument ? instrument.patch : $('lab-enabled').checked) && synthWaves.includes(wave)
+                ? createSynth(osc, vibGain, gain, instrument) : null;
             if (animalChain) {
                 osc.connect(animalChain.input);
                 animalChain.output.connect(gain);
-            } else {
+            } else if (!synth) {
                 osc.connect(gain);
             }
             osc.start();
 
-            const glowEl = document.createElement('div');
-            glowEl.className = 'touch-glow';
-            $('glow-container').appendChild(glowEl);
-
-            const voice = { pointerId, osc, srcNode: null, gain, vibOsc, vibGain, animalChain, glowEl, freq: 440, vol: 0, x: 0, y: 0 };
-            voices.set(pointerId, voice);
-
-            gain.connect(effectsInput);
-            return voice;
         }
-
-        gain.connect(effectsInput);
 
         // Create glow element
         const glowEl = document.createElement('div');
         glowEl.className = 'touch-glow';
         $('glow-container').appendChild(glowEl);
 
-        const voice = { pointerId, osc, srcNode, gain, vibOsc, vibGain, animalChain: null, glowEl, freq: 440, vol: 0, x: 0, y: 0 };
+        const voice = { pointerId, instrument, osc, srcNode, gain, vibOsc, vibGain, animalChain, synth, glowEl,
+            baseFreq: ANIMAL_SAMPLE_BASE_FREQS[wave] || micSampleBaseFreq,
+            freq: 440, vol: 0, x: 0, y: 0, depth: 0.5 };
+        routeExpression(voice);
         voices.set(pointerId, voice);
         return voice;
     }
@@ -696,7 +847,10 @@
         if (!v) return;
 
         const now = audioCtx.currentTime;
-        v.gain.gain.linearRampToValueAtTime(0, now + 0.08);
+        finishGesture(pointerId);
+        const release = v.synth ? v.synth.release(now) : 80;
+        if (!v.synth) v.gain.gain.linearRampToValueAtTime(0, now + 0.08);
+        v.glowEl.remove();
 
         setTimeout(() => {
             if (v.osc) { try { v.osc.stop(); v.osc.disconnect(); } catch (_) {} }
@@ -708,34 +862,35 @@
             }
             try { v.vibOsc.stop(); v.vibOsc.disconnect(); v.vibGain.disconnect(); } catch (_) {}
             try { v.gain.disconnect(); } catch (_) {}
-            if (v.glowEl && v.glowEl.parentNode) v.glowEl.parentNode.removeChild(v.glowEl);
-        }, 150);
+            v.synth?.disconnect();
+            v.expression?.disconnect();
+        }, release + 70);
 
         voices.delete(pointerId);
     }
 
     function updateVoiceFromCoords(voice, coords) {
-        const freq = mapXToFreq(coords.xNorm);
+        const freq = mapXToFreq(coords.xNorm) * 2 ** ((coords.transpose || 0) / 12);
         const vol = mapYToVol(coords.yNorm);
         const now = audioCtx.currentTime;
-        const portSec = portamentoTime / 1000;
+        const portSec = (voice.synth || !liveInput(voice.pointerId)) && !voice.started ? 0 : portamentoTime / 1000;
+        voice.started = true;
 
         voice.freq = freq;
         voice.vol = vol;
         voice.x = coords.x;
         voice.y = coords.y;
+        voice.coords = coords;
+        captureGesture(voice);
+        updateExpression(voice);
 
         if (voice.srcNode) {
             // Sample voice: control pitch via playbackRate
-            const baseFreq = ANIMAL_SAMPLE_BASE_FREQS[currentWaveform] || micSampleBaseFreq;
-            const rate = freq / baseFreq;
+            const rate = freq / voice.baseFreq;
             voice.srcNode.playbackRate.linearRampToValueAtTime(rate, now + portSec);
-            const depth = parseFloat($('vibrato-depth').value);
-            voice.vibGain.gain.setValueAtTime(depth > 0 ? rate * (depth / 100) * 0.05 : 0, now);
         } else {
             voice.osc.frequency.linearRampToValueAtTime(freq, now + portSec);
-            const depth = parseFloat($('vibrato-depth').value);
-            voice.vibGain.gain.setValueAtTime(depth > 0 ? freq * (depth / 100) * 0.05 : 0, now);
+            voice.synth?.b.frequency.linearRampToValueAtTime(freq, now + portSec);
             if (voice.animalChain) {
                 const chain = voice.animalChain;
                 if (chain.f1) { // cat: scale formants with pitch
@@ -750,7 +905,8 @@
         }
 
         const gainScale = voice.srcNode ? 1.0 : 0.4;
-        voice.gain.gain.linearRampToValueAtTime(vol * gainScale, now + 0.05);
+        if (voice.synth) voice.gain.gain.setTargetAtTime(vol * gainScale, now, 0.004);
+        else voice.gain.gain.linearRampToValueAtTime(vol * gainScale, now + 0.05);
 
         // Glow
         if (voice.glowEl) {
@@ -826,33 +982,224 @@
     // POINTER / TOUCH EVENTS
     // =======================================================
 
-    function getPlayAreaCoords(clientX, clientY) {
+    // Expression is per voice. Keep the original signal path when both options are off.
+    const expression = { enabled: false, spatial: false, target: 'tone', depth: 0.5, scene: 'classic' };
+    const unit = value => Math.max(0, Math.min(1, value));
+    const harmonics = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(9 * (i / 512 - 1)) * 0.38);
+
+    function routeExpression(voice) {
+        voice.gain.disconnect();
+        voice.expression?.disconnect();
+        voice.expression = null;
+        let output = voice.gain;
+        if (!expression.enabled && !expression.spatial) {
+            output.connect(effectsInput);
+            return;
+        }
+        const nodes = [];
+        let dry, wet, filter, panner;
+        if (expression.enabled) {
+            const shaper = audioCtx.createWaveShaper();
+            shaper.curve = harmonics;
+            shaper.oversample = '2x';
+            dry = audioCtx.createGain();
+            wet = audioCtx.createGain();
+            filter = audioCtx.createBiquadFilter();
+            filter.Q.value = -3;
+            output.connect(dry).connect(filter);
+            output.connect(shaper).connect(wet).connect(filter);
+            nodes.push(shaper, dry, wet, filter);
+            output = filter;
+        }
+        if (expression.spatial) {
+            panner = audioCtx.createPanner();
+            panner.panningModel = 'HRTF';
+            panner.rolloffFactor = 0.32;
+            output.connect(panner);
+            nodes.push(panner);
+            output = panner;
+        }
+        output.connect(effectsInput);
+        voice.expression = {
+            update(x, y, z, spread) {
+                const now = audioCtx.currentTime;
+                const set = (param, value) => param.setTargetAtTime(value, now, 0.018);
+                if (filter) {
+                    const tone = expression.target === 'tone';
+                    const amount = unit((tone ? z * z * 0.85 : 0) + spread * 0.8);
+                    set(dry.gain, 1 - amount);
+                    set(wet.gain, amount);
+                    set(filter.frequency, tone ? Math.min(19000, Math.max(160, voice.freq * 0.8) * 2 ** (6 * z)) : 19000);
+                }
+                if (panner) {
+                    set(panner.positionX, 4 * x - 2);
+                    set(panner.positionY, 1.5 - y * 3);
+                    set(panner.positionZ, -3.5 + 3.2 * z);
+                }
+            },
+            disconnect() { nodes.forEach(node => node.disconnect()); }
+        };
+    }
+
+    function updateExpression(voice) {
+        const { xNorm, yNorm, hand, pressure } = voice.coords;
+        const z = expression.enabled ? hand?.depth ?? pressure ?? expression.depth : 0.5;
+        voice.depth = z;
+        const spread = hand && $('spread').checked ? hand.spread : 0;
+        voice.expression?.update(xNorm, yNorm, z, spread);
+        if (voice.synth && expression.enabled && expression.target === 'morph') voice.synth.mix(z);
+        const tilt = hand && $('tilt').checked ? hand.tilt : 0;
+        const extra = expression.enabled ? tilt * 50 + (expression.target === 'vibrato' ? z * 75 : 0) : 0;
+        const depth = Math.min(100, Number($('vibrato-depth').value) + extra);
+        const base = voice.srcNode ? voice.freq / voice.baseFreq : voice.freq;
+        voice.vibGain.gain.setTargetAtTime(base * depth * 0.0005, audioCtx.currentTime, 0.01);
+    }
+
+    function bindDock() {
+        const tabs = [...$('dock-tabs').querySelectorAll('[role="tab"]')];
+        const toggle = $('toggle-controls');
+        let selected = tabs[0];
+
+        function display(tab, expanded = true) {
+            selected = tab;
+            const panel = tab.getAttribute('aria-controls');
+            if (panel !== 'create') setBrush('play');
+            const target = $(panel === 'create' ? 'export-controls' : 'record-group');
+            if ($('record-tools').parentElement !== target) target.append($('record-tools'));
+            for (const item of tabs) {
+                item.setAttribute('aria-selected', String(item === tab));
+                item.tabIndex = item === tab ? 0 : -1;
+                $(item.getAttribute('aria-controls')).hidden = !expanded || item !== tab;
+            }
+            toggle.setAttribute('aria-expanded', String(expanded));
+            toggle.title = expanded ? 'Collapse panel' : 'Expand panel';
+            toggle.setAttribute('aria-label', toggle.title);
+        }
+
+        tabs.forEach((tab, index) => {
+            tab.onclick = () => display(tab);
+            tab.onkeydown = e => {
+                const next = {
+                    ArrowRight: (index + 1) % tabs.length,
+                    ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                    Home: 0, End: tabs.length - 1
+                }[e.key];
+                if (next === undefined) return;
+                e.preventDefault();
+                display(tabs[next]);
+                tabs[next].focus();
+            };
+        });
+        toggle.onclick = () => display(selected, toggle.getAttribute('aria-expanded') !== 'true');
+    }
+
+    function bindExpression() {
+        const toggle = $('expression-toggle');
+        function sync() {
+            const enabled = $('depth-on').checked;
+            const spatial = $('spatial').checked;
+            const modeChanged = enabled !== expression.enabled;
+            const reroute = modeChanged || spatial !== expression.spatial;
+            const target = $('depth-target').value;
+            const targetChanged = target !== expression.target;
+            Object.assign(expression, { enabled, spatial, target, depth: Number($('depth').value) / 100, scene: $('scene').value });
+            toggle.classList.toggle('enabled', enabled || spatial || expression.scene !== 'classic');
+            $('depth-readout').hidden = !enabled;
+            $('depth-tip').textContent = target === 'morph'
+                ? 'Uses Synth Lab. Choose different waves for A and B, then play a new note.'
+                : 'Use the wheel over the playing area, this slider or pen pressure.';
+            if (modeChanged) updateAirStatus();
+            if (enabled && target === 'morph' && (modeChanged || targetChanged)) enableSynth(true);
+            for (const voice of voices.values()) {
+                if (reroute) routeExpression(voice);
+                if (!enabled || target !== 'morph') voice.synth?.mix((voice.instrument?.patch ?? patch).mix / 100);
+                updateExpression(voice);
+            }
+        }
+        for (const id of ['depth-on', 'spatial', 'scene', 'depth-target', 'depth', 'pinch', 'spread', 'tilt']) {
+            $(id).oninput = () => {
+                if (!['depth-on', 'spatial', 'scene'].includes(id)) $('depth-on').checked = true;
+                sync();
+            };
+        }
+        $('play-area').addEventListener('wheel', e => {
+            if (!expression.enabled || e.ctrlKey) return;
+            e.preventDefault();
+            if (!e.deltaY) return;
+            const step = e.deltaMode ? e.deltaY * 3 : e.deltaY / 10;
+            $('depth').value = Number($('depth').value) - Math.sign(step) * Math.max(1, Math.abs(step));
+            sync();
+        }, { passive: false });
+        $('calibrate').onclick = () => {
+            for (const hand of airHands.values()) {
+                hand.neutral = null;
+                hand.depth = 0.5;
+                hand.tilt = 0;
+            }
+            showToast('Current hand position set to neutral');
+        };
+        sync();
+        updateAirStatus();
+    }
+
+    function updateAirStatus() {
+        $('calibrate').disabled = !airHands.size || !expression.enabled;
+        $('air-status').textContent = !airActive ? 'Turn on AIR to track hands.'
+            : !expression.enabled ? 'Enable 3D expression for gestures.'
+            : !airHands.size ? 'Hold a palm up at a comfortable distance.'
+            : 'Reach toward the camera to increase depth.';
+    }
+
+    // Relative palm size estimates camera distance. Measure in image pixels
+    // so a non-square camera frame doesn't turn wrist rotation into depth.
+    function measureHand(hand, lm, video) {
+        const width = video.videoWidth || 640, height = video.videoHeight || 480;
+        const dx = (a, b) => (lm[a].x - lm[b].x) * width;
+        const dy = (a, b) => (lm[a].y - lm[b].y) * height;
+        const distance = (a, b) => Math.hypot(dx(a, b), dy(a, b));
+        const size = Math.max(1, (distance(0, 9) + distance(5, 17)) / 2);
+        const angle = Math.atan2(dx(9, 0), dy(0, 9));
+        if (!hand.neutral) hand.neutral = { size, angle };
+        const delta = angle - hand.neutral.angle;
+        const tilt = Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta)));
+        const smooth = (from, to) => from + 0.24 * (unit(to) - from);
+        hand.depth = smooth(hand.depth, 0.5 + Math.log2(size / hand.neutral.size));
+        hand.tilt = smooth(hand.tilt, (tilt - 0.12) / 0.8);
+        hand.spread = smooth(hand.spread, (distance(8, 20) / size - 1.1) / 1.2);
+        // Separate thresholds prevent jitter from retriggering a held note.
+        hand.pinched = distance(4, 8) / size < (hand.pinched ? 0.47 : 0.29);
+    }
+
+    function getPlayAreaCoords({clientX, clientY, pointerType, pressure}) {
         const rect = $('play-area').getBoundingClientRect();
         const x = clientX - rect.left;
         const y = clientY - rect.top;
         return {
-            x, y,
+            x, y, pressure: pointerType === 'pen' ? pressure : undefined,
             xNorm: Math.max(0, Math.min(1, x / rect.width)),
             yNorm: Math.max(0, Math.min(1, y / rect.height))
         };
     }
 
     function onPointerDown(e) {
-        if (e.target.closest('#controls-panel') || e.target.closest('#header') || e.target.closest('button')) return;
+        if (e.target.closest('button, #controls-panel, #header')) return;
         e.preventDefault();
         if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        if (studio.brush !== 'play') return beginPainting(e, getPlayAreaCoords(e));
         const voice = createVoice(e.pointerId);
-        updateVoiceFromCoords(voice, getPlayAreaCoords(e.clientX, e.clientY));
+        updateVoiceFromCoords(voice, getPlayAreaCoords(e));
     }
 
     function onPointerMove(e) {
+        if (studio.dragging.has(e.pointerId)) return dragPainting(e);
         const voice = voices.get(e.pointerId);
         if (!voice) return;
         e.preventDefault();
-        updateVoiceFromCoords(voice, getPlayAreaCoords(e.clientX, e.clientY));
+        updateVoiceFromCoords(voice, getPlayAreaCoords(e));
     }
 
     function onPointerUp(e) {
+        endPainting(e.pointerId);
         destroyVoice(e.pointerId);
     }
 
@@ -900,7 +1247,8 @@
             document.body.classList.toggle('air-cam-hidden', !airCamVisible);
             setAirButtonState('active');
             if (!airTipShown) {
-                showToast('Move right for higher pitch, up for louder');
+                showToast(expression.enabled && $('pinch').checked
+                    ? 'Pinch thumb and index finger to play' : 'Move right for higher pitch, up for louder');
                 airTipShown = true;
             }
         } catch (err) {
@@ -929,6 +1277,7 @@
     }
 
     function setAirButtonState(state) {
+        updateAirStatus();
         for (const id of ['air-btn', 'kids-air-btn']) {
             const btn = $(id);
             if (!btn) continue;
@@ -969,7 +1318,10 @@
                     if (!hand) {
                         hand = createAirHand(label, t.xNorm, t.yNorm);
                         airHands.set(label, hand);
+                        updateAirStatus();
                     }
+                    if (expression.enabled) measureHand(hand, lm, video);
+                    else hand.neutral = null;
                     hand.tx = t.xNorm;
                     hand.ty = t.yNorm;
                     hand.lastSeen = performance.now();
@@ -984,10 +1336,16 @@
             if (now - hand.lastSeen > AIR_GRACE_MS) { removeAirHand(label); continue; }
             hand.sx += (hand.tx - hand.sx) * AIR_SMOOTH;
             hand.sy += (hand.ty - hand.sy) * AIR_SMOOTH;
-            const voice = voices.get('air-' + label);
-            if (voice) {
-                updateVoiceFromCoords(voice, { x: hand.sx * W, y: hand.sy * H, xNorm: hand.sx, yNorm: hand.sy });
+            const id = 'air-' + label;
+            const waiting = expression.enabled && $('pinch').checked && !hand.pinched;
+            if (waiting) destroyVoice(id);
+            else {
+                const voice = voices.get(id) || createVoice(id);
+                updateVoiceFromCoords(voice, { x: hand.sx * W, y: hand.sy * H, xNorm: hand.sx, yNorm: hand.sy, hand });
             }
+            hand.cursorEl.classList.toggle('waiting', waiting);
+            const scale = expression.enabled ? 0.7 + hand.depth * 0.9 : 1;
+            hand.cursorEl.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
             hand.cursorEl.style.left = (hand.sx * W) + 'px';
             hand.cursorEl.style.top = (hand.sy * H) + 'px';
             hand.cursorEl.classList.toggle('lost', now - hand.lastSeen > 120);
@@ -997,11 +1355,10 @@
     }
 
     function createAirHand(label, xNorm, yNorm) {
-        createVoice('air-' + label);
         const el = document.createElement('div');
         el.className = 'air-cursor ' + (label === 'Left' ? 'hand-left' : 'hand-right');
         $('air-cursors').appendChild(el);
-        return { tx: xNorm, ty: yNorm, sx: xNorm, sy: yNorm, lastSeen: performance.now(), cursorEl: el };
+        return { depth: 0.5, spread: 0, tilt: 0, pinched: false, tx: xNorm, ty: yNorm, sx: xNorm, sy: yNorm, lastSeen: performance.now(), cursorEl: el };
     }
 
     function removeAirHand(label) {
@@ -1010,6 +1367,7 @@
         destroyVoice('air-' + label);
         if (hand.cursorEl.parentNode) hand.cursorEl.parentNode.removeChild(hand.cursorEl);
         airHands.delete(label);
+        updateAirStatus();
     }
 
     function removeAllAirHands() {
@@ -1091,12 +1449,135 @@
     // VISUALIZATION
     // =======================================================
 
+    // Cache layered noise as a translucent cloud. Only transforms and blending
+    // run per frame, including on devices already running camera inference.
+    function cloudTexture(color) {
+        const cloud = document.createElement('canvas');
+        cloud.width = cloud.height = 384;
+        const ctx = cloud.getContext('2d');
+        const tile = document.createElement('canvas');
+        const noise = tile.getContext('2d');
+        for (let n = 6; n <= 384; n *= 2) {
+            tile.width = tile.height = n;
+            const layer = noise.createImageData(n, n);
+            for (let i = 3; i < layer.data.length; i += 4) layer.data[i] = Math.random() * 255;
+            noise.putImageData(layer, 0, 0);
+            ctx.globalAlpha = 0.7 * (6 / n) ** 0.42;
+            ctx.drawImage(tile, 0, 0, 384, 384);
+        }
+        const pixels = ctx.getImageData(0, 0, 384, 384);
+        for (let i = 0; i < pixels.data.length; i += 4) {
+            const x = (i / 4 % 384) / 192 - 1, y = Math.floor(i / 1536) / 192 - 1;
+            const density = unit((pixels.data[i + 3] - 102) / 130);
+            pixels.data[i] = color[0];
+            pixels.data[i + 1] = color[1];
+            pixels.data[i + 2] = color[2];
+            pixels.data[i + 3] = 255 * density ** 2 * unit(1 - x * x - y * y) ** 2;
+        }
+        ctx.putImageData(pixels, 0, 0);
+        return cloud;
+    }
+
+    let clouds, cloudTheme;
+    const focus = { x: 0.5, y: 0.5, depth: 0.5 };
+    function drawScene(W, H, colors) {
+        const ctx = vizCtx;
+        const time = performance.now() / 1000;
+        const voice = voices.values().next().value;
+        focus.x += ((voice?.coords.xNorm ?? 0.5) - focus.x) * 0.075;
+        focus.y += ((voice?.coords.yNorm ?? 0.5) - focus.y) * 0.075;
+        focus.depth += ((voice?.depth ?? (expression.enabled ? expression.depth : 0.5)) - focus.depth) * 0.1;
+        const z = focus.depth;
+        analyser.getByteFrequencyData(frequencyData);
+        let energy = 0;
+        for (let i = 0; i < 48; i++) energy += frequencyData[i];
+        energy = Math.min(1, energy / 3000);
+        const primary = colors.primary.join(','), secondary = colors.secondary.join(',');
+        ctx.save();
+        ctx.globalCompositeOperation = document.body.classList.contains('light-mode') ? 'multiply' : 'lighter';
+        const radius = Math.hypot(W, H);
+        if (expression.scene === 'portal') {
+            ctx.translate(W * focus.x, H * focus.y);
+            for (let i = 0; i < 38; i++) {
+                const t = ((i + time * 2) % 38) / 38;
+                const r = (0.018 + t ** 3) * radius * (0.85 + 0.4 * z);
+                const color = i % 3 ? primary : secondary;
+                ctx.strokeStyle = 'rgb(' + color + ')';
+                ctx.globalAlpha = Math.sin(Math.PI * t) * (0.35 + energy * 0.5);
+                ctx.lineWidth = 0.6 + 2 * t * t;
+                ctx.beginPath();
+                for (let j = 0; j <= 120; j++) {
+                    const a = j * Math.PI / 60;
+                    const ripple = Math.sin(5 * a + time + t * 8) * (0.06 + energy * 0.12);
+                    const spectrum = frequencyData[Math.round(20 * (1 + Math.cos(a * 3)))] / 255;
+                    const d = r * (1 + ripple + spectrum * 0.12);
+                    ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d * 0.86);
+                }
+                ctx.closePath();
+                ctx.stroke();
+            }
+        } else if (expression.scene === 'aurora') {
+            for (let layer = 0; layer < 3; layer++) {
+                const color = layer === 1 ? secondary : primary;
+                const length = H * (0.38 + z * 0.42);
+                const glow = ctx.createLinearGradient(0, -length, 0, 0);
+                glow.addColorStop(0, 'rgba(' + color + ',0)');
+                glow.addColorStop(0.86, 'rgba(' + color + ',0.3)');
+                glow.addColorStop(1, 'rgb(' + color + ')');
+                ctx.fillStyle = glow;
+                const step = Math.max(2, Math.ceil(W / 500));
+                for (let x = 0; x < W; x += step) {
+                    const u = x / W, phase = 9 * u + time * 0.38 + layer * 2;
+                    const bin = 64 * u;
+                    const low = Math.floor(bin);
+                    const power = (frequencyData[low] + (bin - low) * (frequencyData[low + 1] - frequencyData[low])) / 255;
+                    const wave = 0.12 * Math.sin(phase) + 0.046 * Math.cos(phase * 2.6 + time);
+                    const y = H * (0.32 + focus.y * 0.48 + layer * 0.07 + wave - power * 0.1);
+                    ctx.globalAlpha = (0.35 + power * 0.55) * (0.8 + 0.2 * Math.sin(phase * 27));
+                    ctx.setTransform(1, 0, (focus.x - u) * 0.38, 1, x, y);
+                    ctx.fillRect(0, -length, step + 1, length);
+                }
+            }
+        } else {
+            if (cloudTheme !== currentTheme) {
+                clouds = [cloudTexture(colors.primary), cloudTexture(colors.secondary)];
+                cloudTheme = currentTheme;
+            }
+            for (let i = 0; i < 8; i++) {
+                const a = i * 2.4 + time * 0.08;
+                const size = radius * (0.55 + z * 0.42 + energy * 0.25);
+                ctx.save();
+                ctx.translate(W * (focus.x + 0.28 * Math.cos(a)), H * (focus.y + 0.35 * Math.sin(a)));
+                ctx.rotate(a + Math.sin(time * 0.15 + i));
+                ctx.globalAlpha = 0.25 + energy * 0.26;
+                ctx.drawImage(clouds[i % 2], -size / 2, -size / 3, size, size * 2 / 3);
+                ctx.restore();
+            }
+            for (let i = 1; i <= 280; i++) {
+                const d = (i * 0.617 % 1);
+                const x = ((i * 0.754877 + time * 0.004 * d + focus.x * d * 0.08) % 1) * W;
+                const y = ((i * 0.56984 + focus.y * d * 0.08) % 1) * H;
+                ctx.fillStyle = i % 4 ? 'rgb(' + secondary + ')' : 'rgb(' + primary + ')';
+                ctx.globalAlpha = 0.46 + 0.32 * Math.sin(time * 1.3 + i);
+                ctx.beginPath();
+                ctx.arc(x, y, 0.3 + d * (1 + energy), 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.restore();
+    }
+
     function drawVisualization() {
         if (!vizCtx || !analyser) return;
         const W = vizCanvas.width, H = vizCanvas.height;
         const c = THEME_COLORS[currentTheme];
         vizCtx.clearRect(0, 0, W, H);
 
+        if (expression.scene !== 'classic') {
+            if (W && H) drawScene(W, H, c);
+            if (game) drawGame(vizCtx, W, H);
+            return;
+        }
         // Waveform
         analyser.getByteTimeDomainData(waveformData);
         vizCtx.beginPath();
@@ -1176,9 +1657,15 @@
             root.style.setProperty('--theme-particle', `rgb(${p.join(',')})`);
         }
         if (airActive) updateAirTracking();
+        const now = clock();
+        if (studio.layers.length || studio.recording) tickGhosts(now);
+        if (studio.paintings.length) tickPaint(Math.min(100, now - studio.lastFrame) * $('paint-speed').value / 100);
+        studio.lastFrame = now;
         if (game) { updateGame(); updateGameHud(); }
         drawVisualization();
         drawParticles();
+        if (studio.layers.length || studio.paintings.length) drawStudio();
+        if (movieCanvas) drawMovieFrame();
         for (const v of voices.values()) {
             if (v.vol > 0.05) {
                 spawnParticles(v.x, v.y, Math.ceil(v.vol * particleAmount / 50));
@@ -1194,6 +1681,12 @@
     // =======================================================
 
     function updateUI() {
+        if (expression.enabled) {
+            const depths = [...airHands.values()].map(hand => hand.depth);
+            if (!depths.length) depths.push(voices.values().next().value?.depth ?? expression.depth);
+            const label = 'DEPTH  ' + depths.map(z => Math.round(z * 100) + '%').join('  ·  ');
+            if ($('depth-readout').textContent !== label) $('depth-readout').textContent = label;
+        }
         let pVoice = null;
         for (const v of voices.values()) { pVoice = v; break; }
 
@@ -1213,7 +1706,9 @@
         $('volume-fill').style.height = (maxVol * 100) + '%';
 
         if (pVoice) {
-            const pct = (pVoice.x / $('play-area').clientWidth) * 100;
+            const midi = 69 + 12 * Math.log2(pVoice.freq / 440);
+            const { lo, hi } = getRangeMidi();
+            const pct = 100 * (midi - lo) / (hi - lo);
             $('pitch-indicator').style.left = Math.max(0, Math.min(100, pct)) + '%';
         }
     }
@@ -1546,16 +2041,27 @@
         updateLoopButtons();
     }
 
+    function releaseLoopAudio(t) {
+        if (!t.audio) return;
+        t.audio.pause();
+        URL.revokeObjectURL(t.audio.src);
+        t.node.disconnect();
+        t.audio = t.node = null;
+    }
+
     function playAllLoopTracks() {
         loopPlaybackStart = Date.now();
         for (const t of loopTracks) {
             if (t.muted) continue;
-            const url = URL.createObjectURL(t.blob);
-            const a = new Audio(url);
+            releaseLoopAudio(t);
+            const a = new Audio(URL.createObjectURL(t.blob));
             a.volume = 0.8;
-            a.play().catch(() => {});
             t.audio = a;
-            a.onended = () => URL.revokeObjectURL(url);
+            t.node = audioCtx.createMediaElementSource(a);
+            t.node.connect(audioCtx.destination);
+            t.node.connect(exportMix);
+            a.play().catch(() => {});
+            a.onended = () => { if (t.audio === a) releaseLoopAudio(t); };
         }
     }
 
@@ -1564,7 +2070,7 @@
         clearInterval(loopPlaybackInterval);
         loopPlaybackInterval = null;
         for (const t of loopTracks) {
-            if (t.audio) { t.audio.pause(); t.audio = null; }
+            releaseLoopAudio(t);
         }
         updateLoopButtons();
     }
@@ -1605,11 +2111,11 @@
                 const id = parseInt(e.target.dataset.trackId);
                 if (e.target.dataset.action === 'mute') {
                     const tr = loopTracks.find(x => x.id === id);
-                    if (tr) { tr.muted = !tr.muted; if (tr.muted && tr.audio) { tr.audio.pause(); tr.audio = null; } }
+                    if (tr) { tr.muted = !tr.muted; if (tr.muted) releaseLoopAudio(tr); }
                     renderLoopTracks();
                 } else {
                     const tr = loopTracks.find(x => x.id === id);
-                    if (tr && tr.audio) tr.audio.pause();
+                    if (tr) releaseLoopAudio(tr);
                     loopTracks = loopTracks.filter(x => x.id !== id);
                     loopTracks.length === 0 ? clearLoopTracks() : renderLoopTracks();
                 }
@@ -1627,22 +2133,514 @@
     // RECORDING / EXPORT
     // =======================================================
 
+    // Gesture layers use normalized coordinates and the audio clock, so changing
+    // the dock height doesn't move the pitch or interrupt held notes.
+    const studio = {
+        layers: [], recording: null, period: 0, epoch: 0, pausedAt: null,
+        paintings: [], brush: 'play', dragging: new Map(), paused: false,
+        lastFrame: 0, nextId: 1
+    };
+    const clock = () => audioCtx.currentTime * 1000;
+    const liveInput = id => typeof id === 'number' || id.startsWith('air-');
+    const paintTips = {
+        play: 'Choose Path to draw a looping melody or tap to hold a note.',
+        path: 'Draw a melody at your own speed. Tap for a sustained note.',
+        steps: 'Draw a contour to play eight steps at the metronome tempo.',
+        bounce: 'Flick a note to send it bouncing across the canvas.',
+        move: 'Drag a painted line or note to change pitch and volume.',
+        erase: 'Touch a painted note or line to remove it.'
+    };
+
+    function point(coords, t) {
+        return { x: coords.xNorm, y: coords.yNorm, t,
+            z: coords.hand?.depth ?? coords.pressure ?? expression.depth,
+            tilt: coords.hand?.tilt || 0, spread: coords.hand?.spread || 0 };
+    }
+
+    function captureGesture(voice) {
+        const rec = studio.recording;
+        if (!rec || !liveInput(voice.pointerId)) return;
+        const t = clock() - rec.start;
+        if (t < 0 || t > rec.limit) return;
+        let stroke = rec.active.get(voice.pointerId);
+        if (!stroke) {
+            stroke = { id: 'ghost-' + studio.nextId++, points: [], start: t };
+            rec.active.set(voice.pointerId, stroke);
+            rec.strokes.push(stroke);
+        }
+        const last = stroke.points.at(-1);
+        if (!last || t - last.t >= 12) stroke.points.push(point(voice.coords, t));
+    }
+
+    function finishGesture(id) {
+        const rec = studio.recording;
+        const stroke = rec?.active.get(id);
+        if (!stroke) return;
+        stroke.end = Math.max(stroke.start + 40, clock() - rec.start);
+        rec.active.delete(id);
+    }
+
+    function toggleGhostRecord() {
+        if (studio.recording) return endGhostRecord();
+        if (studio.layers.length >= 8) return showToast('Remove a layer before recording another');
+        if (studio.pausedAt !== null) toggleGhostPlayback();
+        const now = clock();
+        const period = studio.period;
+        const delay = period ? period - ((now - studio.epoch) % period) : 0;
+        studio.recording = { original: snapshotSound(), start: now + delay, limit: period || 60000, strokes: [], active: new Map() };
+        for (const button of $('ghost-list').querySelectorAll('[aria-label^="Delete layer"]')) button.disabled = true;
+        $('ghost-rec').textContent = delay ? 'Cancel' : '■ End';
+        $('ghost-rec').classList.add('recording');
+        $('ghost-play').disabled = true;
+        $('ghost-clear').disabled = true;
+        updateStudioBadge();
+        for (const v of voices.values()) captureGesture(v);
+    }
+
+    function endGhostRecord(cancel = false) {
+        const rec = studio.recording;
+        if (!rec) return;
+        studio.recording = null;
+        const length = studio.period || Math.min(60000, Math.max(300, clock() - rec.start));
+        if (!cancel && rec.strokes.length) {
+            if (!studio.period) {
+                studio.period = length;
+                studio.epoch = clock();
+            }
+            for (const stroke of rec.strokes) stroke.end = Math.min(stroke.end ?? length, length);
+            studio.layers.push({ original: rec.original, instrument: null, strokes: rec.strokes, speed: 1, transpose: 0, reverse: false, mirror: false, muted: false });
+        }
+        $('ghost-rec').classList.remove('recording');
+        renderGhostLayers();
+        if (!cancel && !rec.strokes.length) $('ghost-status').textContent = 'No gestures recorded. Play a note while recording.';
+    }
+
+    function silenceLayer(layer) {
+        for (const stroke of layer.strokes) destroyVoice(stroke.id);
+    }
+
+    function toggleGhostPlayback() {
+        if (studio.pausedAt === null) {
+            studio.pausedAt = clock();
+            studio.layers.forEach(silenceLayer);
+        } else {
+            studio.epoch += clock() - studio.pausedAt;
+            studio.pausedAt = null;
+        }
+        renderGhostLayers();
+    }
+
+    function renderGhostLayers() {
+        const list = $('ghost-list');
+        const empty = !studio.layers.length;
+        if (empty) {
+            studio.period = 0;
+            studio.pausedAt = null;
+            $('ghost-progress').value = 0;
+        }
+        list.textContent = empty ? 'Each new layer follows the first loop.' : '';
+        $('ghost-play').disabled = $('ghost-clear').disabled = empty || !!studio.recording;
+        $('ghost-play').textContent = studio.pausedAt === null ? 'Pause' : 'Play';
+        $('ghost-rec').textContent = empty ? '● Record' : '● Add layer';
+        $('ghost-status').textContent = empty ? 'Record fingers, mouse or Air gestures. Replay with the current sound.'
+            : (studio.period / 1000).toFixed(2) + ' s · Change Sound to revoice the next pass.';
+        studio.layers.forEach((layer, i) => {
+            const row = document.createElement('div');
+            row.className = 'ghost-row';
+            row.textContent = '#' + (i + 1);
+            const sound = document.createElement('select');
+            sound.setAttribute('aria-label', 'Sound for layer ' + (i + 1));
+            sound.add(new Option('Live sound', 'live'));
+            sound.add(new Option('Original', 'original'));
+            sound.add(new Option('Pin current', 'pin'));
+            sound.value = layer.instrument ? (layer.instrument === layer.original ? 'original' : 'pin') : 'live';
+            sound.onchange = () => {
+                layer.instrument = sound.value === 'original' ? layer.original : sound.value === 'pin' ? snapshotSound() : null;
+                silenceLayer(layer);
+            };
+            row.append(sound);
+            for (const [key, text] of [['muted','Mute'], ['reverse','Reverse'], ['mirror','Mirror']]) {
+                const button = document.createElement('button');
+                button.textContent = text;
+                button.setAttribute('aria-pressed', layer[key]);
+                button.onclick = () => {
+                    layer[key] = !layer[key];
+                    button.setAttribute('aria-pressed', layer[key]);
+                    silenceLayer(layer);
+                };
+                row.append(button);
+            }
+            for (const [key, options] of [['speed',[0.5,1,2]], ['transpose',[-12,-7,-5,0,5,7,12]]]) {
+                const select = document.createElement('select');
+                select.setAttribute('aria-label', key + ' layer ' + (i + 1));
+                for (const value of options) select.add(new Option(value + (key === 'speed' ? '×' : ' st'), value));
+                select.value = layer[key];
+                select.onchange = () => { layer[key] = Number(select.value); silenceLayer(layer); };
+                row.append(select);
+            }
+            const remove = document.createElement('button');
+            remove.textContent = '×';
+            remove.setAttribute('aria-label', 'Delete layer ' + (i + 1));
+            remove.disabled = !!studio.recording;
+            remove.onclick = () => {
+                if (studio.recording) return;
+                silenceLayer(layer);
+                studio.layers.splice(i, 1);
+                renderGhostLayers();
+            };
+            row.append(remove);
+            list.append(row);
+        });
+        updateStudioBadge();
+    }
+
+    function samplePath(points, time) {
+        let lo = 0, hi = points.length - 1;
+        while (hi - lo > 1) {
+            const mid = (lo + hi) >> 1;
+            if (points[mid].t <= time) lo = mid;
+            else hi = mid;
+        }
+        const a = points[lo], b = points[hi];
+        const f = unit((time - a.t) / (b.t - a.t || 1));
+        return { ...a, x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y), z: a.z + f * (b.z - a.z) };
+    }
+
+    function playPoint(item, p, layer, cycle) {
+        const x = layer?.mirror ? 1 - p.x : p.x;
+        if (item.cycle !== cycle) {
+            destroyVoice(item.id);
+            item.tail = [];
+        }
+        item.cycle = cycle;
+        const voice = voices.get(item.id) || createVoice(item.id, layer ? layer.instrument : item.instrument);
+        updateVoiceFromCoords(voice, {
+            xNorm: x, yNorm: p.y, x: x * vizCanvas.width, y: p.y * vizCanvas.height,
+            pressure: p.z, hand: layer ? { depth: p.z, tilt: p.tilt, spread: p.spread } : null,
+            transpose: layer?.transpose || 0
+        });
+    }
+
+    function tickGhosts(now) {
+        const rec = studio.recording;
+        if (rec) {
+            const t = now - rec.start;
+            if (t >= rec.limit) endGhostRecord();
+            else {
+                $('ghost-rec').textContent = t < 0 ? 'Cancel' : '■ End';
+                $('ghost-status').textContent = t < 0 ? 'Next layer in ' + (-t / 1000).toFixed(1) + ' s'
+                    : 'Recording · ' + (t / 1000).toFixed(1) + ' s';
+                for (const v of voices.values()) captureGesture(v);
+            }
+        }
+        if (!studio.period || studio.pausedAt !== null) return;
+        const loops = (now - studio.epoch) / studio.period;
+        $('ghost-progress').value = loops % 1;
+        for (const layer of studio.layers) {
+            if (layer.muted) continue;
+            const phase = loops * layer.speed;
+            const t = (layer.reverse ? 1 - phase % 1 : phase % 1) * studio.period;
+            for (const stroke of layer.strokes) {
+                if (t < stroke.start || t >= stroke.end) { destroyVoice(stroke.id); continue; }
+                playPoint(stroke, samplePath(stroke.points, t), layer, Math.floor(phase));
+            }
+        }
+    }
+
+    function removePainting(item) {
+        if (!item) return;
+        destroyVoice(item.id);
+        studio.paintings.splice(studio.paintings.indexOf(item), 1);
+        for (const [id, drag] of studio.dragging) if (drag.item === item) studio.dragging.delete(id);
+        updateStudioBadge();
+    }
+
+    function beginPainting(e, coords) {
+        const brush = studio.brush;
+        const pos = point(coords, 0);
+        if (brush === 'move' || brush === 'erase') {
+            const item = studio.paintings.findLast(obj => obj.points.some(p =>
+                Math.hypot((p.x - pos.x) * vizCanvas.width, (p.y - pos.y) * vizCanvas.height) < 30));
+            if (!item) return;
+            if (brush === 'erase') return removePainting(item);
+            studio.dragging.set(e.pointerId, { item, pos, move: true });
+        } else {
+            if (studio.paintings.length >= 12) return showToast('Canvas full · remove a shape first');
+            const item = { id: 'paint-' + studio.nextId++, instrument: snapshotSound(), brush, points: [pos], age: 0, vx: 0, vy: 0, drawing: true };
+            studio.paintings.push(item);
+            studio.dragging.set(e.pointerId, { item, pos, start: clock() });
+            if (studio.paused) togglePaint();
+            updateStudioBadge();
+        }
+        $('play-area').setPointerCapture(e.pointerId);
+    }
+
+    function dragPainting(e) {
+        const drag = studio.dragging.get(e.pointerId);
+        if (!drag) return;
+        const item = drag.item;
+        const pos = point(getPlayAreaCoords(e), clock() - (drag.start || 0));
+        if (drag.move) {
+            for (const p of item.points) {
+                p.x = unit(p.x + pos.x - drag.pos.x);
+                p.y = unit(p.y + pos.y - drag.pos.y);
+            }
+        } else if (item.brush === 'bounce') {
+            const dt = Math.max(16, pos.t - drag.pos.t) / 1000;
+            item.vx = Math.max(-1.2, Math.min(1.2, (pos.x - drag.pos.x) / dt));
+            item.vy = Math.max(-1.2, Math.min(1.2, (pos.y - drag.pos.y) / dt));
+            item.points[0] = pos;
+        } else if (item.points.length < 2000) item.points.push(pos);
+        drag.pos = pos;
+    }
+
+    function endPainting(id) {
+        const drag = studio.dragging.get(id);
+        if (!drag) return;
+        drag.item.drawing = false;
+        studio.dragging.delete(id);
+    }
+
+    function togglePaint() {
+        studio.paused = !studio.paused;
+        if (studio.paused) for (const item of studio.paintings) destroyVoice(item.id);
+        updateStudioBadge();
+    }
+
+    function tickPaint(dt) {
+        if (studio.paused) return;
+        for (const item of studio.paintings) {
+            const { points, brush } = item;
+            let p = points.at(-1), step = 0;
+            if (!item.drawing) {
+                item.age += dt;
+                if (brush === 'bounce') {
+                    p.x += dt * item.vx / 1000;
+                    p.y += dt * item.vy / 1000;
+                    if (p.x < 0 || p.x > 1) item.vx *= -1;
+                    if (p.y < 0 || p.y > 1) item.vy *= -1;
+                    p.x = unit(p.x);
+                    p.y = unit(p.y);
+                } else if (brush === 'steps') {
+                    step = Math.floor(item.age * metronomeBpm / 30000);
+                    p = samplePath(points, p.t * (step % 8) / 7);
+                } else if (points.length > 1) {
+                    p = samplePath(points, item.age % Math.max(300, p.t));
+                }
+            }
+            playPoint(item, p, null, step);
+        }
+    }
+
+    function drawStudio() {
+        const ctx = particleCtx, W = particleCanvas.width, H = particleCanvas.height;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        function trail(points, color) {
+            ctx.strokeStyle = ctx.fillStyle = color;
+            ctx.beginPath();
+            for (const p of points) ctx.lineTo(p.x * W, p.y * H);
+            ctx.globalAlpha = 0.12;
+            ctx.lineWidth = 10;
+            ctx.stroke();
+            ctx.globalAlpha = 0.65;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+        for (const [i, item] of studio.paintings.entries()) {
+            trail(item.points, 'hsl(' + (185 + i * 47) + ' 85% 62%)');
+            const count = item.brush === 'steps' ? 8 : 1;
+            for (let n = 0; n < count; n++) {
+                const p = samplePath(item.points, item.points.at(-1).t * n / 7);
+                ctx.beginPath();
+                ctx.arc(p.x * W, p.y * H, count === 1 ? 8 : 4, 0, 2 * Math.PI);
+                ctx.fill();
+            }
+        }
+        for (const [index, layer] of studio.layers.entries()) {
+            if (layer.muted) continue;
+            for (const stroke of layer.strokes) {
+                const v = voices.get(stroke.id);
+                if (!v) { stroke.tail = []; continue; }
+                stroke.tail ??= [];
+                stroke.tail.push({ x: v.coords.xNorm, y: v.coords.yNorm });
+                if (stroke.tail.length > 36) stroke.tail.shift();
+                trail(stroke.tail, 'hsl(' + (175 + index * 57) + ' 95% 72%)');
+                ctx.save();
+                ctx.translate(v.x, v.y);
+                ctx.scale(layer.mirror ? -1 : 1, 1);
+                ctx.beginPath();
+                ctx.moveTo(-4, 19);
+                ctx.lineTo(-4, 1);
+                ctx.bezierCurveTo(-4, -5, 4, -5, 4, 1);
+                ctx.lineTo(4, 13);
+                ctx.bezierCurveTo(13, 10, 24, 15, 24, 21);
+                ctx.lineTo(21, 37);
+                ctx.lineTo(1, 37);
+                ctx.lineTo(-14, 21);
+                ctx.quadraticCurveTo(-17, 14, -10, 16);
+                ctx.closePath();
+                ctx.globalAlpha = 0.3;
+                ctx.fill();
+                ctx.globalAlpha = 0.92;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+        ctx.restore();
+    }
+
+    function updateStudioBadge() {
+        const empty = !studio.paintings.length;
+        if (empty) studio.paused = false;
+        for (const id of ['paint-play','paint-clear','paint-undo']) $(id).disabled = empty;
+        $('paint-play').textContent = studio.paused ? 'Play' : 'Pause';
+        $('create-toggle').classList.toggle('enabled', !!(studio.recording || studio.layers.length || !empty || isRecording));
+    }
+
+    function setBrush(brush) {
+        studio.brush = brush;
+        for (const button of document.querySelectorAll('[data-brush]')) {
+            button.setAttribute('aria-pressed', button.dataset.brush === brush);
+        }
+        $('paint-tip').textContent = paintTips[brush];
+        $('play-area').style.cursor = brush === 'play' ? '' : brush === 'move' ? 'move' : 'crosshair';
+    }
+
+    function pauseStudio() {
+        endGhostRecord(true);
+        if (studio.layers.length && studio.pausedAt === null) toggleGhostPlayback();
+        if (studio.paintings.length && !studio.paused) togglePaint();
+        setBrush('play');
+        if (isLoopPlaying) stopLoopPlayback();
+        $('preview').pause();
+    }
+
+    function bindStudio() {
+        const tabs = document.querySelectorAll('[data-tool]');
+        for (const tab of tabs) tab.onclick = () => {
+            for (const other of tabs) {
+                $(other.dataset.tool).hidden = tab !== other;
+                other.setAttribute('aria-pressed', tab === other);
+            }
+            setBrush('play');
+            $('create').scrollTop = 0;
+        };
+        for (const b of document.querySelectorAll('[data-brush]')) b.onclick = () => setBrush(b.dataset.brush);
+        $('silence').onclick = pauseStudio;
+        $('ghost-rec').onclick = toggleGhostRecord;
+        $('ghost-play').onclick = toggleGhostPlayback;
+        $('ghost-clear').onclick = () => {
+            studio.layers.forEach(silenceLayer);
+            studio.layers = [];
+            renderGhostLayers();
+        };
+        $('paint-undo').onclick = () => removePainting(studio.paintings.at(-1));
+        $('paint-clear').onclick = () => [...studio.paintings].forEach(removePainting);
+        $('paint-play').onclick = togglePaint;
+        $('paint-speed').oninput = e => { $('paint-rate').value = e.target.value / 100 + '×'; };
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && (studio.layers.length || studio.paintings.length || studio.recording)) pauseStudio();
+        });
+        bindExport();
+    }
+
+    // Export has a separate mix. Audio loop playback belongs in the final
+    // performance, but must never feed back into the next loop overdub.
+    let exportMix, movieCanvas, take, previewUrl, lastFrameTime = 0;
+    function bindExport() {
+        exportMix = audioCtx.createMediaStreamDestination();
+        analyser.connect(exportMix);
+        const videoOK = !!HTMLCanvasElement.prototype.captureStream && !!window.MediaRecorder &&
+            ['video/webm', 'video/mp4'].some(type => MediaRecorder.isTypeSupported(type));
+        $('video-mode').disabled = !videoOK;
+        if (!videoOK) $('export-tip').textContent = 'Video capture unavailable in this browser.';
+        $('video-mode').dataset.supported = String(videoOK);
+    }
+
+    function drawMovieFrame() {
+        if (!movieCanvas || performance.now() - lastFrameTime < 31 || !vizCanvas.width || !vizCanvas.height) return;
+        lastFrameTime = performance.now();
+        const ctx = movieCanvas.getContext('2d');
+        const W = movieCanvas.width, H = movieCanvas.height;
+        ctx.fillStyle = getComputedStyle(document.body).getPropertyValue('--bg-dark').trim();
+        ctx.fillRect(0, 0, W, H);
+        ctx.drawImage(vizCanvas, 0, 0, W, H);
+        for (const v of voices.values()) {
+            const x = v.coords.xNorm * W, y = v.coords.yNorm * H;
+            const r = 22 + v.vol * 32;
+            const halo = ctx.createRadialGradient(x, y, 0, x, y, r);
+            halo.addColorStop(0, 'rgba(' + THEME_COLORS[currentTheme].secondary + ',0.8)');
+            halo.addColorStop(1, 'transparent');
+            ctx.fillStyle = halo;
+            ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        }
+        ctx.drawImage(particleCanvas, 0, 0, W, H);
+    }
+
     function toggleRecording() {
+        if (mediaRecorder && !isRecording) return;
         isRecording ? stopRecording() : startRecording();
     }
 
     function startRecording() {
-        recordedChunks = [];
-        mediaRecorder = new MediaRecorder(destNode.stream, { mimeType: 'audio/webm' });
-        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
-        mediaRecorder.onstop = () => { $('play-btn').disabled = false; $('download-btn').disabled = false; };
-        mediaRecorder.start();
+        if (!window.MediaRecorder) return showToast('Recording unavailable in this browser');
+        const video = $('video-mode').checked;
+        const stream = new MediaStream(exportMix.stream.getAudioTracks());
+        const types = video ? ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'] : ['audio/webm', 'audio/mp4'];
+        const mimeType = types.find(type => MediaRecorder.isTypeSupported(type));
+        const chunks = [];
+        function cleanup() {
+            for (const track of stream.getVideoTracks()) track.stop();
+            movieCanvas = null;
+            mediaRecorder = null;
+            isRecording = false;
+            $('record-btn').disabled = false;
+            $('video-mode').disabled = $('video-mode').dataset.supported !== 'true';
+            $('record-btn').classList.remove('recording');
+            $('record-btn').textContent = '● REC';
+            $('play-btn').disabled = $('download-btn').disabled = !take;
+            clearInterval(recTimerInterval);
+            updateStudioBadge();
+        }
+        try {
+            $('preview').pause();
+            if (video) {
+                movieCanvas = document.createElement('canvas');
+                movieCanvas.width = Math.max(2, vizCanvas.width & ~1);
+                movieCanvas.height = Math.max(2, vizCanvas.height & ~1);
+                stream.addTrack(movieCanvas.captureStream(30).getVideoTracks()[0]);
+                drawMovieFrame();
+            }
+            const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+            recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+            recorder.onerror = () => showToast('Recording interrupted');
+            recorder.onstop = () => {
+                if (chunks.length) {
+                    take = new Blob(chunks, { type: recorder.mimeType || chunks[0].type });
+                    if (previewUrl) URL.revokeObjectURL(previewUrl);
+                    previewUrl = URL.createObjectURL(take);
+                    $('preview').src = previewUrl;
+                    $('preview').hidden = !video;
+                    $('preview-tip').textContent = video ? '' : 'Audio ready. Press Play or Save.';
+                } else showToast('No media captured');
+                cleanup();
+            };
+            recorder.start(1000);
+            mediaRecorder = recorder;
+        } catch {
+            cleanup();
+            showToast('Could not start recording in this browser');
+            return;
+        }
         isRecording = true;
         recordStartTime = Date.now();
         $('record-btn').classList.add('recording');
-        $('record-btn').textContent = '\u25A0 STOP';
-        $('play-btn').disabled = true;
-        $('download-btn').disabled = true;
+        $('record-btn').textContent = '■ STOP';
+        $('play-btn').disabled = $('download-btn').disabled = $('video-mode').disabled = true;
+        $('rec-timer').textContent = '0:00';
+        updateStudioBadge();
         recTimerInterval = setInterval(() => {
             const s = Math.floor((Date.now() - recordStartTime) / 1000);
             $('rec-timer').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -1652,28 +2650,24 @@
     function stopRecording() {
         if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
         isRecording = false;
-        $('record-btn').classList.remove('recording');
-        $('record-btn').textContent = '\u25CF REC';
-        clearInterval(recTimerInterval);
+        $('record-btn').disabled = true;
     }
 
     function playRecording() {
-        if (!recordedChunks.length) return;
-        const url = URL.createObjectURL(new Blob(recordedChunks, { type: 'audio/webm' }));
-        const a = new Audio(url);
-        a.play();
-        a.onended = () => URL.revokeObjectURL(url);
+        if (!take) return;
+        const preview = $('preview');
+        if (preview.paused) preview.play().catch(() => showToast('Preview unavailable. Save to play locally.'));
+        else preview.pause();
     }
 
     function downloadRecording() {
-        if (!recordedChunks.length) return;
-        const url = URL.createObjectURL(new Blob(recordedChunks, { type: 'audio/webm' }));
+        if (!take) return;
         const a = document.createElement('a');
-        a.href = url;
-        a.download = 'aetheremin-recording.webm';
+        a.href = previewUrl;
+        a.download = 'aetheremin-recording.' + (take.type.includes('mp4') ? 'mp4' : 'webm');
         a.click();
-        URL.revokeObjectURL(url);
     }
+
 
     // =======================================================
     // BACKING DRONE / PAD
@@ -1954,6 +2948,7 @@
         const song = SONGS.find(s => s.id === songId);
         if (!song) return;
         if (game) teardownGame();
+        if (!kidsMode) setBrush('play');
         hideGameOverlays();
         if (audioCtx.state === 'suspended') audioCtx.resume();
 
@@ -2035,7 +3030,7 @@
     function gameOnPitch(midi) {
         const target = noteToFreq(midi);
         for (const v of voices.values()) {
-            if (v.vol < 0.03) continue;
+            if (!liveInput(v.pointerId) || v.vol < 0.03) continue;
             if (Math.abs(1200 * Math.log2(v.freq / target)) <= game.tolerance) return true;
         }
         return false;
@@ -2300,6 +3295,345 @@
     // CONTROLS BINDING
     // =======================================================
 
+    function updateGravity() {
+        snapStrength = Number($('gravity').value) / 100;
+        const free = currentScale === 'free';
+        $('gravity').disabled = free;
+        $('gravity-val').textContent = free ? 'Free' : $('gravity').value + '%';
+    }
+
+    function enableSynth(on) {
+        $('lab-enabled').checked = on;
+        showSoundSource();
+        $('lab-toggle').classList.toggle('enabled', on);
+        if (on && !synthWaves.includes(currentWaveform)) selectWaveform('sine');
+    }
+
+    function bindLab() {
+        const lab = $('lab');
+        $('light-mode-btn').addEventListener('click', () => graphs.forEach(draw => draw()));
+        const tabs = lab.querySelectorAll('[data-panel]');
+        for (const tab of tabs) {
+            tab.onclick = () => {
+                for (const other of tabs) {
+                    other.setAttribute('aria-pressed', String(tab === other));
+                    $(other.dataset.panel).hidden = tab !== other;
+                }
+                lab.scrollTop = 0;
+            };
+        }
+        $('lab-enabled').onchange = e => enableSynth(e.target.checked);
+        const fields = new Map();
+        const graphs = [];
+        function refresh() {
+            for (const [key, field] of fields) {
+                field.input.value = key === 'waveA' ? currentWaveform : patch[key];
+                if (field.output) field.output.value = patch[key] + field.unit;
+            }
+            for (const draw of graphs) draw();
+            for (const v of voices.values()) {
+                v.synth?.update();
+                if (expression.enabled) updateExpression(v);
+            }
+        }
+        function change(key, value) {
+            enableSynth(true);
+            if (key === 'waveA') {
+                if (patch.mix === 100) patch.mix = 0;
+                selectWaveform(value);
+            } else patch[key] = value;
+            refresh();
+        }
+        function field(parent, key, title, range, unit = '') {
+            const label = document.createElement('label');
+            const span = document.createElement('span');
+            span.textContent = title;
+            const numeric = typeof range[0] === 'number';
+            const input = document.createElement(numeric ? 'input' : 'select');
+            input.id = 'lab-' + key;
+            label.append(span, input);
+            let output;
+            if (numeric) {
+                const [min, max, step = 1] = range;
+                Object.assign(input, { type: 'range', min, max, step });
+                output = document.createElement('output');
+                label.append(output);
+            } else {
+                for (const option of range) input.add(new Option(option[0].toUpperCase() + option.slice(1), option));
+            }
+            input.oninput = () => change(key, numeric ? Number(input.value) : input.value);
+            $(parent).append(label);
+            fields.set(key, { input, output, unit, range });
+        }
+        for (const side of ['A', 'B']) {
+            const id = 'osc-' + side.toLowerCase();
+            field(id, 'wave' + side, 'Wave ' + side, synthWaves);
+            field(id, 'tune' + side, 'Tune', [-24, 24], ' st');
+            field(id, 'fine' + side, 'Fine', [-50, 50], ' ct');
+        }
+        field('osc-a', 'mix', 'A → B', [0, 100], '%');
+        field('filter-controls', 'cutoff', 'Cutoff', [80, 18000, 10], ' Hz');
+        field('filter-controls', 'resonance', 'Peak', [0, 12, 0.5], ' dB');
+        field('filter-controls', 'sweep', 'Envelope', [-48, 48], ' st');
+        field('mod-controls', 'target', 'Target', ['filter', 'pitch', 'volume']);
+        field('mod-controls', 'rate', 'Rate', [0.1, 20, 0.1], ' Hz');
+        field('mod-controls', 'depth', 'Depth', [0, 100], '%');
+
+        // Each graph has its own normalized coordinate system.
+        function plot(canvas, points, handles = false) {
+            const ctx = canvas.getContext('2d');
+            const { width, height } = canvas;
+            ctx.clearRect(0, 0, width, height);
+            ctx.strokeStyle = getComputedStyle(canvas).getPropertyValue('--border-color');
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            for (let i = 1; i < 8; i++) {
+                ctx.moveTo(i * width / 8, 0);
+                ctx.lineTo(i * width / 8, height);
+            }
+            ctx.moveTo(0, height / 2);
+            ctx.lineTo(width, height / 2);
+            ctx.stroke();
+            ctx.strokeStyle = ctx.fillStyle = getComputedStyle(canvas).getPropertyValue('--accent2');
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            for (const [x, y] of points) ctx.lineTo(x * width, y * height);
+            ctx.stroke();
+            if (handles) {
+                for (const [x, y] of points.slice(1)) {
+                    ctx.beginPath();
+                    ctx.arc(x * width, y * height, 10, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+        function drag(canvas, handle) {
+            let active = null;
+            function move(e, first) {
+                const rect = canvas.getBoundingClientRect();
+                const clamp = n => Math.max(0, Math.min(1, n));
+                handle(clamp((e.clientX - rect.left) / rect.width),
+                    clamp((e.clientY - rect.top) / rect.height), first);
+            }
+            canvas.onpointerdown = e => {
+                if (active !== null) return;
+                active = e.pointerId;
+                canvas.setPointerCapture(active);
+                move(e, true);
+            };
+            canvas.onpointermove = e => { if (active === e.pointerId) move(e, false); };
+            canvas.onlostpointercapture = () => { active = null; };
+        }
+        function envelope(id, keys) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 520;
+            canvas.height = 280;
+            canvas.title = 'Drag the points to shape the next note';
+            $(id).append(canvas);
+            const [a, d, s, r] = keys;
+            field(id, a, 'Attack', [5, 3000, 5], ' ms');
+            field(id, d, 'Decay', [5, 3000, 5], ' ms');
+            field(id, s, 'Sustain', [0, 100], '%');
+            field(id, r, 'Release', [5, 5000, 5], ' ms');
+            let points, selected;
+            graphs.push(() => {
+                const level = 0.94 - 0.88 * patch[s] / 100;
+                const peak = 0.05 + 0.25 * patch[a] / 3000;
+                points = [[0, 0.94], [peak, 0.06], [peak + 0.05 + 0.25 * patch[d] / 3000, level],
+                    [0.68, level], [0.73 + 0.24 * patch[r] / 5000, 0.94]];
+                plot(canvas, points, true);
+            });
+            drag(canvas, (x, y, first) => {
+                if (first) {
+                    const distance = i => Math.hypot(x - points[i][0], y - points[i][1]);
+                    selected = [1, 2, 3, 4].reduce((i, j) => distance(i) < distance(j) ? i : j);
+                }
+                const ms = (t, max) => Math.max(5, Math.min(max, Math.round(t * max / 5) * 5));
+                if (selected === 1) change(a, ms((x - 0.05) / 0.25, 3000));
+                if (selected === 2) change(d, ms((x - points[1][0] - 0.05) / 0.25, 3000));
+                if (selected === 2 || selected === 3) change(s, Math.max(0, Math.min(100, Math.round((0.94 - y) * 100 / 0.88))));
+                if (selected === 4) change(r, ms((x - 0.73) / 0.24, 5000));
+            });
+        }
+        envelope('amp-envelope', ['attack', 'decay', 'sustain', 'release']);
+        envelope('filter-envelope', ['fAttack', 'fDecay', 'fSustain', 'fRelease']);
+        const editor = $('wave-editor');
+        renderWaveEditor = () => {
+            const data = editorCycle();
+            $('wave-source').textContent = synthWaves.includes(currentWaveform)
+                ? 'Oscillator A · ' + currentWaveform
+                : 'Sample active · sine template';
+            plot(editor, data.map((v, i) => [i / (data.length - 1), 0.5 - v * 0.48]));
+        };
+        renderWaveEditor();
+        $('light-mode-btn').addEventListener('click', renderWaveEditor);
+        let last;
+        drag(editor, (x, y, first) => {
+            if (first) cycle = editorCycle();
+            const index = Math.round(x * (cycle.length - 1));
+            const value = 1 - 2 * y;
+            if (!first && index !== last) {
+                const start = cycle[last];
+                for (let i = last; i !== index; i += Math.sign(index - last)) {
+                    cycle[i] = start + (value - start) * (i - last) / (index - last);
+                }
+            }
+            cycle[index] = value;
+            last = index;
+            compileCycle();
+            change('waveA', 'drawn');
+        });
+        $('wave-use').onclick = () => change('waveA', 'drawn');
+        $('wave-reset').onclick = () => {
+            cycle = defaultCycle();
+            compileCycle();
+            change('waveA', 'drawn');
+        };
+
+        function startSound(wave, settings) {
+            patch = { ...synthDefaults, ...settings };
+            enableSynth(true);
+            selectWaveform(wave);
+            refresh();
+        }
+        const picker = $('sound-select');
+        const starters = {
+            pluck: () => startSound('triangle', {
+                mix: 30, waveB: 'sine', tuneB: 19, attack: 5, decay: 490, sustain: 5,
+                release: 420, cutoff: 950, sweep: 36, fDecay: 260
+            }),
+            pad: () => startSound('sawtooth', {
+                mix: 48, waveB: 'sawtooth', fineB: -11, attack: 950, decay: 820, sustain: 75,
+                release: 1950, cutoff: 580, sweep: 24, fAttack: 1600, fDecay: 2100,
+                fRelease: 1600, depth: 18, rate: 0.3
+            })
+        };
+        function playStarter(id) {
+            starters[id]();
+            picker.value = id;
+        }
+        for (const id of Object.keys(starters)) $('lab-' + id).onclick = () => playStarter(id);
+        $('lab-reset').onclick = () => startSound('sine', {});
+        function vary(amount) {
+            const pick = list => list[Math.floor(Math.random() * list.length)];
+            const wave = amount === 1 ? pick(synthWaves) : currentWaveform;
+            for (const [key, { input, range }] of fields) {
+                if (input.type !== 'range') {
+                    if (key !== 'waveA' && Math.random() < amount) patch[key] = pick(range);
+                    continue;
+                }
+                const [min, max] = range;
+                const raw = amount === 1 ? min + Math.random() * (max - min)
+                    : patch[key] + amount * (Math.random() * 2 - 1) * (max - min);
+                input.value = raw;
+                patch[key] = Number(input.value);
+            }
+            if (amount === 1) {
+                patch.tuneA = 0;
+                patch.tuneB = pick([-12, 0, 7, 12, 19]);
+                patch.attack = Math.max(5, Math.round(patch.attack / 20) * 5);
+                patch.depth = Math.round(patch.depth / 3);
+            }
+            change('waveA', synthWaves.includes(wave) ? wave : 'sine');
+        }
+        $('lab-random').onclick = () => vary(1);
+        $('lab-mutate').onclick = () => vary(0.05);
+
+        const storageKey = 'aetheremin-patches-v1';
+        const list = $('patch-list');
+        const status = $('patch-status');
+        const controls = ['scale-select', 'key-select', 'gravity', 'delay-mix', 'delay-time',
+            'delay-feedback', 'reverb-mix', 'reverb-decay', 'vibrato-depth', 'vibrato-rate',
+            'distortion-amount', 'chorus-mix', 'portamento'];
+        function readSounds() {
+            return new Map(JSON.parse(localStorage.getItem(storageKey) || '[]'));
+        }
+        function populate(sounds) {
+            const saved = $('sound-saved');
+            const selected = picker.value;
+            list.replaceChildren();
+            saved.replaceChildren();
+            saved.hidden = !sounds.size;
+            for (const name of sounds.keys()) {
+                list.add(new Option(name, name));
+                saved.append(new Option(name, 'saved:' + name));
+            }
+            picker.value = selected;
+            if (!picker.value) showSoundSource();
+            list.disabled = $('patch-load').disabled = $('patch-delete').disabled = !sounds.size;
+        }
+        function withSounds(action) {
+            try {
+                action(readSounds());
+            } catch {
+                status.textContent = 'Could not access saved sounds. Check browser storage.';
+            }
+        }
+        withSounds(populate);
+        $('patch-save').onclick = () => withSounds(sounds => {
+            const name = $('patch-name').value.trim();
+            if (!name) { status.textContent = 'Give your sound a name.'; return; }
+            if (!synthWaves.includes(currentWaveform)) {
+                status.textContent = 'Choose a synth wave in Tone first.';
+                return;
+            }
+            if (sounds.has(name) && !confirm('Replace “' + name + '”?')) return;
+            sounds.set(name, {
+                wave: currentWaveform, enabled: $('lab-enabled').checked, patch, cycle,
+                controls: Object.fromEntries(controls.map(id => [id, $(id).value]))
+            });
+            localStorage.setItem(storageKey, JSON.stringify([...sounds]));
+            populate(sounds);
+            list.value = name;
+            picker.value = 'saved:' + name;
+            status.textContent = 'Saved ' + name;
+        });
+        function loadSound(sounds, name) {
+            const sound = sounds.get(name);
+            if (!sound) { populate(sounds); return; }
+            cycle = sound.cycle;
+            compileCycle();
+            startSound(sound.wave, sound.patch);
+            enableSynth(sound.enabled);
+            for (const id of controls) {
+                $(id).value = sound.controls[id];
+                $(id).dispatchEvent(new Event($(id).matches('select') ? 'change' : 'input'));
+            }
+            list.value = name;
+            $('patch-name').value = name;
+            picker.value = 'saved:' + name;
+            status.textContent = 'Loaded ' + name;
+        }
+        $('patch-load').onclick = () => withSounds(sounds => loadSound(sounds, list.value));
+        picker.onchange = () => {
+            const id = picker.value;
+            if (id.startsWith('saved:')) withSounds(sounds => loadSound(sounds, id.slice(6)));
+            else if (id === 'current') {
+                selectWaveform(lastSynthWave);
+                enableSynth(true);
+            }
+            else if (id === 'wave' || id === 'drawn') {
+                enableSynth(false);
+                if (id === 'drawn') selectWaveform('drawn');
+                else if (currentWaveform === 'drawn') selectWaveform('sine');
+            } else playStarter(id);
+        };
+        for (const id of controls) {
+            $(id).addEventListener('input', () => {
+                if (picker.value.startsWith('saved:')) showSoundSource();
+            });
+        }
+        $('patch-delete').onclick = () => withSounds(sounds => {
+            if (!confirm('Delete “' + list.value + '”?')) return;
+            sounds.delete(list.value);
+            localStorage.setItem(storageKey, JSON.stringify([...sounds]));
+            populate(sounds);
+            status.textContent = 'Sound deleted.';
+        });
+        compileCycle();
+        refresh();
+    }
+
     function bindControls() {
         const pa = $('play-area');
         pa.style.touchAction = 'none';
@@ -2330,15 +3664,15 @@
         });
 
         // Scale & key
-        $('scale-select').addEventListener('change', e => { currentScale = e.target.value; buildFreqGuides(); updateSnapControl(); });
+        $('scale-select').addEventListener('change', e => { currentScale = e.target.value; buildFreqGuides(); updateGravity(); });
         $('key-select').addEventListener('change', e => {
             currentKey = parseInt(e.target.value);
             buildFreqGuides();
             onKeyOrScaleChangeForDrone();
         });
 
-        $('snap-strength').addEventListener('input', e => setSnapStrength(parseInt(e.target.value)));
-        updateSnapControl();
+        $('gravity').addEventListener('input', updateGravity);
+        updateGravity();
 
         // Grid toggle
         $('grid-toggle').addEventListener('click', () => {
@@ -2401,7 +3735,7 @@
         });
 
         // Toggle controls
-        $('toggle-controls').addEventListener('click', () => $('controls-panel').classList.toggle('collapsed'));
+        bindDock();
 
         // Presets
         $('preset-buttons').addEventListener('click', e => {
@@ -2579,17 +3913,6 @@
         localStorage.setItem('aetheremin-light-mode', enabled ? '1' : '0');
     }
 
-    function setSnapStrength(pct) {
-        snapStrength = pct / 100;
-        $('snap-strength').value = pct;
-        $('snap-val').textContent = pct + '%';
-        updateSnapControl();
-    }
-
-    function updateSnapControl() {
-        $('snap-control').classList.toggle('disabled', currentScale === 'free');
-    }
-
     function applyPreset(name) {
         const p = PRESETS[name];
         if (!p) return;
@@ -2626,7 +3949,10 @@
 
         $('scale-select').value = p.scale;
         currentScale = p.scale;
-        setSnapStrength(p.snap ?? 100);
+        if (!kidsMode) enableSynth(false);
+        $('gravity').value = p.snap ?? 100;
+        updateGravity();
+        buildFreqGuides();
 
         if (!kidsMode) setTheme(p.theme);
         if (kidsMode) {
@@ -2643,6 +3969,7 @@
 
     function bindKeyboard() {
         document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') pauseStudio();
             if (e.target.closest('input, select')) return;
             // 1-4: standard waveforms
             if (e.key >= '1' && e.key <= '4') {
@@ -2657,7 +3984,7 @@
             // Space: toggle controls
             if (e.key === ' ' && !e.target.closest('button')) {
                 e.preventDefault();
-                $('controls-panel').classList.toggle('collapsed');
+                $('toggle-controls').click();
             }
             // R: record
             if (e.key === 'r' || e.key === 'R') toggleRecording();
@@ -2712,6 +4039,10 @@
             $('start-screen').classList.add('hidden');
             buildFreqGuides();
             bindControls();
+            bindLab();
+            bindExpression();
+            bindStudio();
+            new ResizeObserver(resizeCanvases).observe($('play-area'));
             bindKeyboard();
             setTheme('cosmic');
             setLightMode(localStorage.getItem('aetheremin-light-mode') === '1');
