@@ -2276,3 +2276,24 @@ body.kids-mode .game-actions .rec-btn {
         display: none;
     }
 }
+
+/* Paint toolbar */
+#brushes {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+}
+#create #brushes button { padding-inline: 3px; }
+.paint-actions, .paint-physics {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.paint-physics { margin-bottom: 8px; }
+#physics-status { color: var(--text-secondary); font-size: 12px; }
+#physics-on { accent-color: var(--accent); }
+@media (max-width: 500px) {
+    #paint fieldset { padding: 6px 10px; }
+    #paint button { padding: 6px 8px; font-size: 12px; }
+    .paint-physics { gap: 4px; }
+}

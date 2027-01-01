@@ -19,7 +19,7 @@
                 </div>
                 <button id="start-btn">Touch to Begin</button>
                 <button id="kids-start-btn">&#127926; Kids Mode</button>
-                <div id="build-info">2027-01-01 01:05 UTC (807e8fd)</div>
+                <div id="build-info">2027-01-01 01:34 UTC (9b48fa6)</div>
             </div>
         </div>
 
@@ -124,17 +124,26 @@
                             <button data-brush="path">Path</button>
                             <button data-brush="steps">Arpeggio</button>
                             <button data-brush="bounce">Throw</button>
+                            <button data-brush="wall">Wall</button>
+                            <button data-brush="well">Gravity</button>
                             <button data-brush="move">Move</button>
                             <button data-brush="erase">Erase</button>
                         </div>
-                        <p id="paint-tip">Choose Path to draw a looping melody or tap to hold a note.</p>
+                        <p id="paint-tip">Try Wall, then flick a ball with Throw. Use Path to draw a looping melody.</p>
                     </fieldset>
                     <fieldset>
                         <legend>Canvas</legend>
                         <label>Speed <input id="paint-speed" type="range" min="25" max="200" value="100" step="5"><output id="paint-rate">1×</output></label>
-                        <button id="paint-play" disabled>Pause</button>
-                        <button id="paint-undo" disabled>Remove last</button>
-                        <button id="paint-clear" disabled>Clear</button>
+                        <div class="paint-physics">
+                            <label><input type="checkbox" id="physics-on" checked> Physics</label>
+                            <span id="physics-status"></span>
+                        </div>
+                        <div class="paint-actions">
+                            <button id="paint-play" disabled>Pause</button>
+                            <button id="paint-undo" disabled>Undo</button>
+                            <button id="paint-redo" disabled>Redo</button>
+                            <button id="paint-clear" disabled>Clear</button>
+                        </div>
                     </fieldset>
                 </div>
                 <div id="export" class="studio-page" hidden>
@@ -599,6 +608,6 @@
         <div id="toast"></div>
     </div>
 
-    <script src="aetheremin.js?v=807e8fd"></script>
+    <script src="aetheremin.js?v=9b48fa6"></script>
 </body>
 </html>

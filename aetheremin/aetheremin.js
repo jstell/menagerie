@@ -849,7 +849,14 @@
         const now = audioCtx.currentTime;
         finishGesture(pointerId);
         const release = v.synth ? v.synth.release(now) : 80;
-        if (!v.synth) v.gain.gain.linearRampToValueAtTime(0, now + 0.08);
+        if (v.gated) {
+            // Pause, erase or a tempo change can interrupt a scheduled step.
+            const gain = v.gain.gain;
+            const level = gain.value;
+            gain.cancelScheduledValues(now);
+            gain.setValueAtTime(level, now);
+            gain.linearRampToValueAtTime(0, now + 0.005);
+        } else if (!v.synth) v.gain.gain.linearRampToValueAtTime(0, now + 0.08);
         v.glowEl.remove();
 
         setTimeout(() => {
@@ -870,8 +877,8 @@
     }
 
     function updateVoiceFromCoords(voice, coords) {
-        const freq = mapXToFreq(coords.xNorm) * 2 ** ((coords.transpose || 0) / 12);
-        const vol = mapYToVol(coords.yNorm);
+        const freq = coords.pitch ?? mapXToFreq(coords.xNorm) * 2 ** ((coords.transpose || 0) / 12);
+        const vol = coords.level ?? mapYToVol(coords.yNorm);
         const now = audioCtx.currentTime;
         const portSec = (voice.synth || !liveInput(voice.pointerId)) && !voice.started ? 0 : portamentoTime / 1000;
         voice.started = true;
@@ -905,7 +912,15 @@
         }
 
         const gainScale = voice.srcNode ? 1.0 : 0.4;
-        if (voice.synth) voice.gain.gain.setTargetAtTime(vol * gainScale, now, 0.004);
+        if (coords.gate) {
+            // Schedule both edges on the audio clock, even if a frame is late.
+            voice.gated = true;
+            const gain = voice.gain.gain;
+            gain.setValueAtTime(0, now);
+            gain.linearRampToValueAtTime(vol * gainScale, now + 0.005);
+            gain.setValueAtTime(vol * gainScale, now + coords.gate * 0.8);
+            gain.linearRampToValueAtTime(0, now + coords.gate);
+        } else if (voice.synth) voice.gain.gain.setTargetAtTime(vol * gainScale, now, 0.004);
         else voice.gain.gain.linearRampToValueAtTime(vol * gainScale, now + 0.05);
 
         // Glow
@@ -1825,6 +1840,7 @@
         isMetronomeOn = true;
         metronomeBeat = 0;
         metronomeNextBeatTime = audioCtx.currentTime;
+        syncArpeggio();
         metronomeSchedulerInterval = setInterval(metronomeScheduler, 25);
         $('metro-btn').textContent = '\u25a0 METRO';
         $('metro-btn').classList.add('metro-on');
@@ -1832,6 +1848,7 @@
 
     function stopMetronome() {
         isMetronomeOn = false;
+        clearImpact();
         clearInterval(metronomeSchedulerInterval);
         metronomeSchedulerInterval = null;
         $('metro-btn').textContent = '\u25b6 METRO';
@@ -1881,6 +1898,7 @@
     }
 
     function setMetronomeBpm(bpm) {
+        clearImpact();
         metronomeBpm = Math.max(40, Math.min(240, bpm));
         $('metro-bpm').value = metronomeBpm;
         $('metro-bpm-val').textContent = metronomeBpm;
@@ -1889,6 +1907,7 @@
             metronomeNextBeatTime = audioCtx.currentTime;
             metronomeBeat = 0;
         }
+        syncArpeggio();
     }
 
     function beginCountInFirst() {
@@ -2143,10 +2162,12 @@
     const clock = () => audioCtx.currentTime * 1000;
     const liveInput = id => typeof id === 'number' || id.startsWith('air-');
     const paintTips = {
-        play: 'Choose Path to draw a looping melody or tap to hold a note.',
+        play: 'Try Wall, then flick a ball with Throw. Use Path to draw a looping melody.',
         path: 'Draw a melody at your own speed. Tap for a sustained note.',
-        steps: 'Draw a contour to play eight steps at the metronome tempo.',
-        bounce: 'Flick a note to send it bouncing across the canvas.',
+        steps: 'Tap to add one note or draw to add eight. They play in order, two per beat at 1× speed.',
+        bounce: 'Flick a ball. With Physics on, each wall or edge can sound a short note.',
+        wall: 'Drag a straight wall. Its center sets the note. Move it sideways to retune.',
+        well: 'Tap to place a silent gravity well. Nearby balls curve toward it.',
         move: 'Drag a painted line or note to change pitch and volume.',
         erase: 'Touch a painted note or line to remove it.'
     };
@@ -2306,18 +2327,27 @@
         return { ...a, x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y), z: a.z + f * (b.z - a.z) };
     }
 
-    function playPoint(item, p, layer, cycle) {
+    function playPoint(item, p, layer, cycle, gate = 0) {
         const x = layer?.mirror ? 1 - p.x : p.x;
         if (item.cycle !== cycle) {
             destroyVoice(item.id);
             item.tail = [];
         }
         item.cycle = cycle;
-        const voice = voices.get(item.id) || createVoice(item.id, layer ? layer.instrument : item.instrument);
+        let instrument = layer ? layer.instrument : item.instrument;
+        if (gate && instrument?.patch) {
+            // Fit slow pads inside a short step without editing the user's patch.
+            const patch = { ...instrument.patch };
+            const gateMs = gate * 1000;
+            patch.attack = Math.min(patch.attack, gateMs * 0.4);
+            patch.release = Math.min(patch.release, 25);
+            instrument = { ...instrument, patch };
+        }
+        const voice = voices.get(item.id) || createVoice(item.id, instrument);
         updateVoiceFromCoords(voice, {
             xNorm: x, yNorm: p.y, x: x * vizCanvas.width, y: p.y * vizCanvas.height,
             pressure: p.z, hand: layer ? { depth: p.z, tilt: p.tilt, spread: p.spread } : null,
-            transpose: layer?.transpose || 0
+            gate, pitch: p.pitch, level: p.level, transpose: layer?.transpose || 0
         });
     }
 
@@ -2347,10 +2377,169 @@
         }
     }
 
+    // Keep undo history about edits only. Moving balls don't fill up the stack,
+    // and undoing a wall leaves the other objects in motion.
+    const paintHistory = { undo: [], redo: [] };
+    function rememberEdit(edit) {
+        paintHistory.undo.push(edit);
+        if (paintHistory.undo.length > 32) paintHistory.undo.shift();
+        paintHistory.redo.length = 0;
+        updateStudioBadge();
+    }
+
+    function restoreEdit(from, to) {
+        if (studio.dragging.size || !from.length) return;
+        const edit = from.pop();
+        if (edit.positions) {
+            const current = edit.item.points;
+            edit.item.points = edit.positions;
+            edit.positions = current;
+        } else if (edit.removed) {
+            if (!studio.paintings.length) studio.paused = edit.paused;
+            for (const { item, index } of edit.entries) studio.paintings.splice(index, 0, item);
+            edit.removed = false;
+        } else {
+            edit.paused = studio.paused;
+            for (const { item } of edit.entries) removePainting(item);
+            edit.removed = true;
+        }
+        to.push(edit);
+        rebuildArpeggio();
+        updateStudioBadge();
+    }
+
+    function erasePaintings(items) {
+        const paused = studio.paused;
+        const entries = items.map(item => ({ item, index: studio.paintings.indexOf(item) }));
+        for (const { item } of entries) removePainting(item);
+        rememberEdit({ entries, paused, removed: true });
+    }
+
+    // Balls move in canvas pixels for angle-correct reflections. Positions and
+    // velocities are stored normalized so resizing the instrument keeps the scene.
+    const ballRadius = 8;
+    const impact = { pending: null, next: 0, off: 0, last: -Infinity };
+    function nearestOnWall(wall, x, y, W, H) {
+        const a = wall.points[0], b = wall.points.at(-1);
+        const dx = (b.x - a.x) * W, dy = (b.y - a.y) * H;
+        const t = unit(((x - a.x * W) * dx + (y - a.y * H) * dy) / (dx * dx + dy * dy || 1));
+        const nx = x - a.x * W - t * dx, ny = y - a.y * H - t * dy;
+        const distance = Math.hypot(nx, ny);
+        return { distance, nx: nx / (distance || 1), ny: ny / (distance || 1) };
+    }
+
+    function impactPitch(x) {
+        // Keep impact notes in the middle two octaves of the performance range.
+        const { lo, hi } = getRangeMidi();
+        const midi = (hi + lo) / 2 + (x - 0.5) * Math.min(24, hi - lo);
+        const scale = currentScale === 'free' ? 'pentatonic' : currentScale;
+        return snapToScale(noteToFreq(midi), scale, currentKey);
+    }
+
+    function clearImpact() {
+        impact.pending = null;
+        impact.next = 0;
+        destroyVoice('impact');
+    }
+
+    function hitSurface(ball, surface, x, y) {
+        const now = audioCtx.currentTime;
+        ball.flash = now;
+        if (surface) surface.flash = now;
+        // Only the first hit in a beat gets a note. Never queue a backlog.
+        if (impact.pending || now - (ball.lastHit ?? -Infinity) < 0.22) return;
+        if (!isMetronomeOn && now < impact.next) return;
+        const pitchX = surface ? (surface.points[0].x + surface.points[1].x) / 2 : x;
+        impact.pending = { ball, surface, x, y, pitchX };
+        ball.lastHit = now;
+    }
+
+    function tickImpact() {
+        const now = audioCtx.currentTime;
+        if (impact.off && now >= impact.off) {
+            destroyVoice('impact');
+            impact.off = 0;
+        }
+        const beat = 60 / metronomeBpm;
+        if (!impact.next && isMetronomeOn) impact.next = metronomeNextBeatTime;
+        if (now < impact.next || (!impact.pending && !isMetronomeOn)) return;
+        const hit = impact.pending;
+        impact.pending = null;
+        if (isMetronomeOn) {
+            // Advance from the beat boundary so animation jitter doesn't compound.
+            impact.next += beat * (1 + Math.floor((now - impact.next) / beat));
+        } else {
+            impact.next = now + beat;
+        }
+        if (!hit || now - impact.last < beat * 0.8) return;
+        const { ball, surface, x, y, pitchX } = hit;
+        const gate = Math.min(0.21, beat * 0.55);
+        const note = { id: 'impact', instrument: (surface || ball).instrument };
+        playPoint(note, { x, y, z: 0.5, pitch: impactPitch(pitchX), level: 0.28 }, null, 0, gate);
+        impact.last = now;
+        impact.off = now + gate;
+    }
+
+    function advanceBall(ball, dt, walls, wells) {
+        const W = vizCanvas.width, H = vizCanvas.height;
+        const r = ballRadius;
+        if (W <= 2 * r || H <= 2 * r) return;
+        const p = ball.points[0];
+        let x = p.x * W, y = p.y * H;
+        let vx = ball.vx * W, vy = ball.vy * H;
+        const limit = Math.min(W, H) * 1.35;
+        // Substeps shorter than the radius keep fast throws on the correct side
+        // of thin walls, including at double speed and after a dropped frame.
+        const steps = Math.max(1, Math.ceil(dt * limit / (r * 0.6)));
+        const delta = dt / steps;
+        for (let i = 0; i < steps; i++) {
+            for (const well of wells) {
+                const dx = well.points[0].x * W - x, dy = well.points[0].y * H - y;
+                const range = Math.min(W, H) * 0.35;
+                const force = 12 * delta / (1 + (dx * dx + dy * dy) / (range * range)) ** 1.5;
+                vx += dx * force;
+                vy += dy * force;
+            }
+            const cap = Math.max(1, Math.hypot(vx, vy) / limit);
+            vx /= cap;
+            vy /= cap;
+            x += vx * delta;
+            y += vy * delta;
+            for (const wall of walls) {
+                const { distance, nx, ny } = nearestOnWall(wall, x, y, W, H);
+                if (distance >= r + 2) continue;
+                const speed = vx * nx + vy * ny;
+                x += nx * (r + 2 - distance);
+                y += ny * (r + 2 - distance);
+                if (speed >= 0) continue;
+                vx -= 2 * speed * nx;
+                vy -= 2 * speed * ny;
+                if (speed < -15) hitSurface(ball, wall, x / W, y / H);
+            }
+            if ((x < r && vx < 0) || (x > W - r && vx > 0)) {
+                vx = -vx;
+                if (Math.abs(vx) > 15) hitSurface(ball, null, unit(x / W), unit(y / H));
+            }
+            if ((y < r && vy < 0) || (y > H - r && vy > 0)) {
+                vy = -vy;
+                if (Math.abs(vy) > 15) hitSurface(ball, null, unit(x / W), unit(y / H));
+            }
+            x = Math.max(r, Math.min(W - r, x));
+            y = Math.max(r, Math.min(H - r, y));
+        }
+        p.x = x / W;
+        p.y = y / H;
+        ball.vx = vx / W;
+        ball.vy = vy / H;
+    }
+
     function removePainting(item) {
         if (!item) return;
         destroyVoice(item.id);
+        if (impact.pending?.ball === item || impact.pending?.surface === item) impact.pending = null;
+        if (item.brush === 'bounce' || item.brush === 'wall') destroyVoice('impact');
         studio.paintings.splice(studio.paintings.indexOf(item), 1);
+        if (item.brush === 'steps') rebuildArpeggio();
         for (const [id, drag] of studio.dragging) if (drag.item === item) studio.dragging.delete(id);
         updateStudioBadge();
     }
@@ -2359,17 +2548,22 @@
         const brush = studio.brush;
         const pos = point(coords, 0);
         if (brush === 'move' || brush === 'erase') {
-            const item = studio.paintings.findLast(obj => obj.points.some(p =>
-                Math.hypot((p.x - pos.x) * vizCanvas.width, (p.y - pos.y) * vizCanvas.height) < 30));
+            const W = vizCanvas.width, H = vizCanvas.height;
+            const item = studio.paintings.findLast(obj => obj.brush === 'wall'
+                ? nearestOnWall(obj, pos.x * W, pos.y * H, W, H).distance < 22
+                : obj.points.some(p => Math.hypot((p.x - pos.x) * W, (p.y - pos.y) * H) < 30));
             if (!item) return;
-            if (brush === 'erase') return removePainting(item);
-            studio.dragging.set(e.pointerId, { item, pos, move: true });
+            if (brush === 'erase') return erasePaintings([item]);
+            if ([...studio.dragging.values()].some(d => d.item === item)) return;
+            item.moving = true;
+            const positions = item.points.map(p => ({ ...p }));
+            studio.dragging.set(e.pointerId, { item, pos, move: true, positions });
+            updateStudioBadge();
         } else {
             if (studio.paintings.length >= 12) return showToast('Canvas full · remove a shape first');
             const item = { id: 'paint-' + studio.nextId++, instrument: snapshotSound(), brush, points: [pos], age: 0, vx: 0, vy: 0, drawing: true };
             studio.paintings.push(item);
             studio.dragging.set(e.pointerId, { item, pos, start: clock() });
-            if (studio.paused) togglePaint();
             updateStudioBadge();
         }
         $('play-area').setPointerCapture(e.pointerId);
@@ -2381,37 +2575,130 @@
         const item = drag.item;
         const pos = point(getPlayAreaCoords(e), clock() - (drag.start || 0));
         if (drag.move) {
+            let dx = pos.x - drag.pos.x, dy = pos.y - drag.pos.y;
             for (const p of item.points) {
-                p.x = unit(p.x + pos.x - drag.pos.x);
-                p.y = unit(p.y + pos.y - drag.pos.y);
+                dx = Math.max(-p.x, Math.min(dx, 1 - p.x));
+                dy = Math.max(-p.y, Math.min(dy, 1 - p.y));
             }
+            for (const p of item.points) {
+                p.x += dx;
+                p.y += dy;
+            }
+        } else if (item.brush === 'wall') {
+            item.points[1] = pos;
+        } else if (item.brush === 'well') {
+            item.points[0] = pos;
         } else if (item.brush === 'bounce') {
             const dt = Math.max(16, pos.t - drag.pos.t) / 1000;
             item.vx = Math.max(-1.2, Math.min(1.2, (pos.x - drag.pos.x) / dt));
             item.vy = Math.max(-1.2, Math.min(1.2, (pos.y - drag.pos.y) / dt));
             item.points[0] = pos;
-        } else if (item.points.length < 2000) item.points.push(pos);
+        } else if (item.points.length < 2000) {
+            // Space steps by distance along the stroke, independent of drawing speed.
+            if (item.brush === 'steps') {
+                pos.t = drag.pos.t + Math.hypot((pos.x - drag.pos.x) * vizCanvas.width,
+                    (pos.y - drag.pos.y) * vizCanvas.height);
+            }
+            item.points.push(pos);
+        }
         drag.pos = pos;
     }
 
     function endPainting(id) {
         const drag = studio.dragging.get(id);
         if (!drag) return;
-        drag.item.drawing = false;
+        const { item } = drag;
         studio.dragging.delete(id);
+        item.drawing = item.moving = false;
+        if (!drag.move && item.brush === 'wall') {
+            const [a, b] = item.points;
+            if (!b || Math.hypot((b.x - a.x) * vizCanvas.width, (b.y - a.y) * vizCanvas.height) < 12) {
+                removePainting(item);
+                return;
+            }
+        }
+        if (item.brush === 'steps') rebuildArpeggio();
+        rememberEdit(drag.move ? { item, positions: drag.positions }
+            : { entries: [{ item, index: studio.paintings.indexOf(item) }], removed: false });
+    }
+
+    // Arpeggio strokes share one playhead. Path and Throw remain independent.
+    const arp = { notes: [], index: 0, active: null, next: 0, off: 0 };
+    function stepCount(item) {
+        return item.points.at(-1).t < 8 ? 1 : 8;
+    }
+
+    function rebuildArpeggio() {
+        arp.notes = [];
+        for (const item of studio.paintings) {
+            if (item.brush !== 'steps' || item.drawing) continue;
+            for (let n = 0; n < stepCount(item); n++) arp.notes.push({ item, n });
+        }
+        if (arp.active && !studio.paintings.includes(arp.active.item)) arp.active = null;
+        if (!arp.notes.length) {
+            arp.index = 0;
+            arp.next = 0;
+        }
+    }
+
+    function syncArpeggio() {
+        if (arp.active) destroyVoice(arp.active.item.id);
+        arp.active = null;
+        arp.next = 0;
+    }
+
+    function tickArpeggio() {
+        const now = audioCtx.currentTime;
+        if (arp.active && now >= arp.off) {
+            destroyVoice(arp.active.item.id);
+            arp.active = null;
+        }
+        const duration = 30 / metronomeBpm / ($('paint-speed').value / 100);
+        if (!arp.next) {
+            arp.next = now;
+            if (isMetronomeOn) {
+                arp.next = metronomeNextBeatTime;
+                while (arp.next - duration >= now) arp.next -= duration;
+            }
+        }
+        if (now < arp.next) return;
+        // Stay on the beat after dropped frames without replaying missed notes.
+        const missed = Math.floor((now - arp.next) / duration);
+        arp.next += (missed + 1) * duration;
+        arp.index = (arp.index + missed) % arp.notes.length;
+        const note = arp.notes[arp.index++];
+        const gate = Math.min(duration * 0.68, arp.next - now - duration * 0.12);
+        if (gate < 0.015) return;
+        const points = note.item.points;
+        const p = samplePath(points, points.at(-1).t * note.n / 7);
+        playPoint(note.item, p, null, note.n, gate);
+        arp.active = note;
+        arp.off = now + gate;
     }
 
     function togglePaint() {
         studio.paused = !studio.paused;
+        syncArpeggio();
+        clearImpact();
         if (studio.paused) for (const item of studio.paintings) destroyVoice(item.id);
         updateStudioBadge();
     }
 
     function tickPaint(dt) {
         if (studio.paused) return;
+        if (arp.notes.length) tickArpeggio();
+        const physics = $('physics-on').checked;
+        const walls = studio.paintings.filter(item => item.brush === 'wall' && !item.drawing && !item.moving);
+        const wells = studio.paintings.filter(item => item.brush === 'well' && !item.drawing);
         for (const item of studio.paintings) {
             const { points, brush } = item;
-            let p = points.at(-1), step = 0;
+            if (brush === 'well' && physics) item.age += dt;
+            if (brush === 'steps' || brush === 'wall' || brush === 'well') continue;
+            if (brush === 'bounce' && physics) {
+                if (!item.drawing && !item.moving) advanceBall(item, dt / 1000, walls, wells);
+                continue;
+            }
+            let p = points.at(-1);
             if (!item.drawing) {
                 item.age += dt;
                 if (brush === 'bounce') {
@@ -2421,15 +2708,82 @@
                     if (p.y < 0 || p.y > 1) item.vy *= -1;
                     p.x = unit(p.x);
                     p.y = unit(p.y);
-                } else if (brush === 'steps') {
-                    step = Math.floor(item.age * metronomeBpm / 30000);
-                    p = samplePath(points, p.t * (step % 8) / 7);
                 } else if (points.length > 1) {
                     p = samplePath(points, item.age % Math.max(300, p.t));
                 }
             }
-            playPoint(item, p, null, step);
+            playPoint(item, p, null, 0);
         }
+        if (physics) tickImpact();
+    }
+
+    function drawPhysicsObject(ctx, item, W, H) {
+        const a = item.points[0], b = item.points.at(-1);
+        const x = a.x * W, y = a.y * H;
+        const elapsed = audioCtx.currentTime - (item.flash ?? -1);
+        const pulse = unit(1 - elapsed / 0.34);
+        const enabled = $('physics-on').checked;
+        const light = document.body.classList.contains('light-mode');
+        const color = item.brush === 'well' ? (light ? '#7327a6' : '#c098ff')
+            : item.brush === 'wall' ? (light ? '#006c85' : '#5be3ff') : (light ? '#af5700' : '#ffd184');
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.globalAlpha = enabled ? 1 : 0.3;
+        ctx.strokeStyle = ctx.fillStyle = ctx.shadowColor = color;
+        ctx.shadowBlur = 6 + pulse * 14;
+        ctx.lineWidth = 2;
+        if (item.brush === 'wall') {
+            const dx = (b.x - a.x) * W, dy = (b.y - a.y) * H;
+            ctx.lineWidth = 4 + 3 * pulse;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(dx, dy);
+            ctx.stroke();
+            for (const t of [0, 1]) {
+                ctx.beginPath();
+                ctx.arc(t * dx, t * dy, 5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            const note = freqToNote(impactPitch((a.x + b.x) / 2));
+            ctx.shadowBlur = 0;
+            ctx.translate(dx / 2, dy / 2);
+            const offset = y + dy / 2 < 36 ? 20 : -20;
+            ctx.font = 'bold 12px system-ui';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = light ? '#fff' : '#12121e';
+            ctx.fillRect(-18, offset - 10, 36, 20);
+            ctx.fillStyle = color;
+            ctx.fillText(note.name + note.octave, 0, offset);
+        } else if (item.brush === 'well') {
+            ctx.rotate(item.age / 1300);
+            ctx.beginPath();
+            ctx.arc(0, 0, 5, 0, 2 * Math.PI);
+            ctx.fill();
+            for (let n = 0; n < 3; n++) {
+                ctx.rotate(2 * Math.PI / 3);
+                ctx.beginPath();
+                ctx.moveTo(10, 0);
+                ctx.bezierCurveTo(14, 14, -12, 30, -33, 6);
+                ctx.stroke();
+            }
+        } else {
+            if (pulse > 0) {
+                ctx.globalAlpha = pulse;
+                ctx.beginPath();
+                ctx.arc(0, 0, ballRadius + (1 - pulse) * 24, 0, 2 * Math.PI);
+                ctx.stroke();
+            }
+            ctx.globalAlpha = 1;
+            ctx.beginPath();
+            ctx.arc(0, 0, ballRadius, 0, 2 * Math.PI);
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(-2, -2, 3, 0, 2 * Math.PI);
+            ctx.fill();
+        }
+        ctx.restore();
     }
 
     function drawStudio() {
@@ -2449,13 +2803,25 @@
             ctx.stroke();
         }
         for (const [i, item] of studio.paintings.entries()) {
+            if (item.brush === 'wall' || item.brush === 'well' || item.brush === 'bounce') {
+                drawPhysicsObject(ctx, item, W, H);
+                continue;
+            }
             trail(item.points, 'hsl(' + (185 + i * 47) + ' 85% 62%)');
-            const count = item.brush === 'steps' ? 8 : 1;
+            const count = item.brush === 'steps' ? stepCount(item) : 1;
             for (let n = 0; n < count; n++) {
                 const p = samplePath(item.points, item.points.at(-1).t * n / 7);
                 ctx.beginPath();
-                ctx.arc(p.x * W, p.y * H, count === 1 ? 8 : 4, 0, 2 * Math.PI);
+                const active = arp.active?.item === item && arp.active.n === n;
+                ctx.arc(p.x * W, p.y * H, active ? 10 : count === 1 ? 8 : 4, 0, 2 * Math.PI);
                 ctx.fill();
+                if (active) {
+                    ctx.save();
+                    ctx.strokeStyle = 'white';
+                    ctx.globalAlpha = 1;
+                    ctx.stroke();
+                    ctx.restore();
+                }
             }
         }
         for (const [index, layer] of studio.layers.entries()) {
@@ -2493,8 +2859,14 @@
 
     function updateStudioBadge() {
         const empty = !studio.paintings.length;
-        if (empty) studio.paused = false;
-        for (const id of ['paint-play','paint-clear','paint-undo']) $(id).disabled = empty;
+        if (empty) {
+            studio.paused = false;
+            clearImpact();
+        }
+        $('paint-play').disabled = empty;
+        $('paint-clear').disabled = empty || !!studio.dragging.size;
+        $('paint-undo').disabled = !paintHistory.undo.length || !!studio.dragging.size;
+        $('paint-redo').disabled = !paintHistory.redo.length || !!studio.dragging.size;
         $('paint-play').textContent = studio.paused ? 'Play' : 'Pause';
         $('create-toggle').classList.toggle('enabled', !!(studio.recording || studio.layers.length || !empty || isRecording));
     }
@@ -2503,6 +2875,10 @@
         studio.brush = brush;
         for (const button of document.querySelectorAll('[data-brush]')) {
             button.setAttribute('aria-pressed', button.dataset.brush === brush);
+        }
+        if ((brush === 'wall' || brush === 'well') && !$('physics-on').checked) {
+            $('physics-on').checked = true;
+            changePhysics();
         }
         $('paint-tip').textContent = paintTips[brush];
         $('play-area').style.cursor = brush === 'play' ? '' : brush === 'move' ? 'move' : 'crosshair';
@@ -2515,6 +2891,19 @@
         setBrush('play');
         if (isLoopPlaying) stopLoopPlayback();
         $('preview').pause();
+    }
+
+    function changePhysics() {
+        clearImpact();
+        const enabled = $('physics-on').checked;
+        const balls = studio.paintings.filter(item => item.brush === 'bounce');
+        for (const ball of balls) destroyVoice(ball.id);
+        if (!enabled && balls.length > 1 && !studio.paused) {
+            togglePaint();
+            showToast('Paused · classic Throw sustains every ball');
+        }
+        $('physics-status').textContent = enabled ? 'One hit per beat max · Free uses pentatonic' : 'Classic Throw · continuous notes';
+        if (!enabled && ['wall','well'].includes(studio.brush)) setBrush('play');
     }
 
     function bindStudio() {
@@ -2536,9 +2925,13 @@
             studio.layers = [];
             renderGhostLayers();
         };
-        $('paint-undo').onclick = () => removePainting(studio.paintings.at(-1));
-        $('paint-clear').onclick = () => [...studio.paintings].forEach(removePainting);
+        $('physics-on').onchange = changePhysics;
+        changePhysics();
+        $('paint-undo').onclick = () => restoreEdit(paintHistory.undo, paintHistory.redo);
+        $('paint-redo').onclick = () => restoreEdit(paintHistory.redo, paintHistory.undo);
+        $('paint-clear').onclick = () => erasePaintings([...studio.paintings]);
         $('paint-play').onclick = togglePaint;
+        $('paint-speed').onchange = syncArpeggio;
         $('paint-speed').oninput = e => { $('paint-rate').value = e.target.value / 100 + '×'; };
         document.addEventListener('visibilitychange', () => {
             if (document.hidden && (studio.layers.length || studio.paintings.length || studio.recording)) pauseStudio();
