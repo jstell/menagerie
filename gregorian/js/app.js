@@ -1,8 +1,8 @@
 // Schola Cantorum — UI wiring, vespers scheduler, recorder.
 
-import { Engine, NOTE_NAMES } from './audio.js?v=d5b7a85';
-import { Scene, hourFromClock } from './scene.js?v=d5b7a85';
-import { makePlaceholders, PHRASE_SPEC } from './placeholders.js?v=d5b7a85';
+import { Engine, NOTE_NAMES } from './audio.js?v=96c9596';
+import { Scene, hourFromClock } from './scene.js?v=96c9596';
+import { makePlaceholders, PHRASE_SPEC } from './placeholders.js?v=96c9596';
 
 console.log('[schola] build v18');
 
