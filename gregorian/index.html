@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#171009">
 <title>Schola Cantorum</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23171009'/%3E%3Ctext x='16' y='24' font-size='22' text-anchor='middle' fill='%23c9a227'%3E%E2%9C%A0%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css?v=aa9d8f2">
+<link rel="stylesheet" href="css/style.css?v=d5b7a85">
 </head>
 <body data-hour="vespers" data-started="no">
 
@@ -51,6 +51,7 @@
         <div class="hour-select" role="group" aria-label="Choir">
           <button data-choir-btn="monks" class="active" title="The brothers — dark, grounded voices">Monks</button>
           <button data-choir-btn="sisters" title="The sisters and children — light, high voices">Sisters</button>
+          <button data-choir-btn="junior" title="A small ensemble of bright treble voices">Junior Schola</button>
         </div>
         <div class="hour-select" role="group" aria-label="Liturgical hour">
           <button data-hour-btn="matins" title="Matins — the night office">Matins</button>
@@ -75,7 +76,26 @@
     <div id="stage">
       <!-- Phrase pads -->
       <section id="antiphonary" aria-label="Chant phrases">
-        <div class="panel-title">Antiphonarium <span class="key-hint">keys q–]</span></div>
+        <div class="panel-title chant-heading">
+          <span>Antiphonarium <span class="key-hint">keys q–]</span></span>
+          <div class="hour-select language-select" role="group" aria-label="Chant language">
+            <button data-language="la" class="active" aria-pressed="true">Latin</button>
+            <button data-language="en" aria-pressed="false">English</button>
+          </div>
+        </div>
+        <div class="ensemble">
+          <div class="hour-select" role="group" aria-label="Choir size">
+            <button data-size="solo" aria-pressed="false" title="One cantor">Solo</button>
+            <button data-size="small" aria-pressed="true" class="active" title="A few singers in unison">Small</button>
+            <button data-size="full" aria-pressed="false" title="A full choir in unison">Full</button>
+          </div>
+          <label class="vary-size"><input type="checkbox" id="vary-size"> Vary size in self-singing</label>
+          <span id="singing-size" aria-live="polite"></span>
+          <div class="mini-slider">
+            <label for="humanize" title="Vary the breath and volume on each repeat">Humanize loops <output id="out-humanize">45%</output></label>
+            <input id="humanize" type="range" min="0" max="100" value="45">
+          </div>
+        </div>
         <div id="pads" class="pads"></div>
         <div id="bank-note" class="bank-note"></div>
       </section>
@@ -170,6 +190,6 @@
   <button id="restore-controls" aria-label="Show controls" hidden></button>
   <div id="toast" role="status"></div>
 
-  <script type="module" src="js/app.js?v=aa9d8f2"></script>
+  <script type="module" src="js/app.js?v=d5b7a85"></script>
 </body>
 </html>

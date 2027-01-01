@@ -426,6 +426,33 @@ body[data-started="yes"] #ui { opacity: 1; }
   justify-content: flex-end;
 }
 
+.ensemble {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: 0.4rem 1rem; margin-bottom: 0.55rem;
+}
+.vary-size, #singing-size {
+  display: flex; align-items: center; gap: 0.35rem;
+  color: var(--parchment); font-size: 0.88rem; font-variant: small-caps;
+}
+.vary-size { cursor: pointer; min-height: 2.25rem; }
+#vary-size { accent-color: var(--gold); }
+#singing-size { color: var(--gold); order: 1; }
+#singing-size:empty { display: none; }
+.ensemble .mini-slider { min-width: 10rem; max-width: 13rem; }
+@media (max-width: 480px) {
+  .ensemble .hour-select, .ensemble .mini-slider { flex-basis: 100%; max-width: none; }
+}
+.chant-heading {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.4rem; flex-wrap: wrap;
+}
+.chant-heading button { padding-inline: 0.8rem; }
+.chant-heading button:disabled { cursor: progress; }
+@media (max-width: 480px) {
+  .chant-heading .key-hint { display: none; }
+  .chant-heading .hour-select { flex: 1; min-width: 8rem; }
+}
+
 .pads {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -462,7 +489,7 @@ body[data-started="yes"] #ui { opacity: 1; }
   font-size: 1.02rem;
   color: var(--parchment);
 }
-.pad .pad-latin {
+.pad .pad-lyrics {
   display: block; clear: left;
   font-style: italic;
   font-size: 0.72rem;
@@ -674,7 +701,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 
 @media (max-height: 760px) {
   .pad { min-height: 3.4rem; padding: 0.4rem 0.55rem; }
-  .pad .pad-latin { display: none; }
+  .pad .pad-lyrics { display: none; }
   .pad .dropcap { font-size: 1.4rem; }
   #ui { gap: 0.55rem; }
 }
@@ -706,8 +733,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   }
   .hour-select button { flex: 1; }
   .hour-select + .hour-select { grid-column: 1 / -1; grid-row: 2; }
-  #record { grid-column: 2; grid-row: 1; }
-  .top-controls:not(:has(#record)) .hour-select:first-child { grid-column: 1 / -1; }
+  .top-controls .hour-select:first-child, #record { grid-column: 1 / -1; }
+  .hour-select [data-choir-btn="junior"] { flex: 1.6; }
   .hour-select button, .rite-btn {
     padding: 0.25rem 0.1rem;
     letter-spacing: 0.06em; font-size: 0.86rem;
@@ -753,7 +780,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .pad { min-height: 4.6rem; padding: 0.45rem 3rem 0.45rem 0.5rem; }
   .pad .dropcap { float: none; margin: 0; font-size: 1.4rem; }
   .pad .pad-label { letter-spacing: 0.045em; font-size: 0.98rem; }
-  .pad .pad-latin { white-space: normal; overflow-wrap: anywhere; margin: 0.2rem 0 0; }
+  .pad .pad-lyrics { white-space: normal; overflow-wrap: anywhere; margin: 0.2rem 0 0; }
   .pad-loop {
     font-size: 1.22rem; opacity: 1;
     inset: 1px 1px 1px auto; width: 2.75rem;

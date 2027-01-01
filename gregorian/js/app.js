@@ -1,10 +1,10 @@
 // Schola Cantorum — UI wiring, vespers scheduler, recorder.
 
-import { Engine, NOTE_NAMES } from './audio.js?v=aa9d8f2';
-import { Scene, hourFromClock } from './scene.js?v=aa9d8f2';
-import { makePlaceholders, PHRASE_SPEC } from './placeholders.js?v=aa9d8f2';
+import { Engine, NOTE_NAMES } from './audio.js?v=d5b7a85';
+import { Scene, hourFromClock } from './scene.js?v=d5b7a85';
+import { makePlaceholders, PHRASE_SPEC } from './placeholders.js?v=d5b7a85';
 
-console.log('[schola] build v7');
+console.log('[schola] build v18');
 
 const $ = (sel) => document.querySelector(sel);
 const engine = new Engine();
@@ -32,14 +32,15 @@ function buildPads() {
   const holder = $('#pads');
   holder.innerHTML = '';
   const entries = engine.phrasesForChoir();
-  // keep the canonical order when ids match the spec (sisters ids end in _s)
-  const specIdx = (id) => PHRASE_SPEC.findIndex((s) => s.id === id.replace(/_s$/, ''));
+  // keep the canonical order when ids match the spec
+  const specIdx = (id) => PHRASE_SPEC.findIndex((s) => s.id === baseId(id).replace(/_en$/, ''));
   entries.sort((a, b) => {
     const ia = specIdx(a.id);
     const ib = specIdx(b.id);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   });
   entries.forEach((p, i) => {
+    const id = p.id;
     const pad = document.createElement('button');
     pad.className = 'pad';
     pad.dataset.id = p.id;
@@ -47,20 +48,20 @@ function buildPads() {
     const rest = (p.label || p.id).slice(1);
     pad.innerHTML = `
       <span class="dropcap">${initial}</span><span class="pad-label">${rest}</span>
-      <span class="pad-latin">${p.latin || ''}</span>
+      <span class="pad-lyrics">${p.lyrics || p.latin || ''}</span>
       <span class="pad-key">${PAD_KEYS[i] ?? ''}</span>`;
     pad.setAttribute('aria-label', p.label || p.id);
-    pad.addEventListener('click', () => togglePhrase(p.id));
+    pad.addEventListener('click', () => togglePhrase(id));
 
     const loop = document.createElement('button');
     loop.className = 'pad-loop';
     loop.textContent = '⟳';
     loop.title = 'Sing without ceasing';
     loop.setAttribute('aria-label', `Loop ${p.label || p.id}`);
-    loop.setAttribute('aria-pressed', padLoop.has(p.id));
+    loop.setAttribute('aria-pressed', padLoop.has(id));
     loop.addEventListener('click', () => {
-      togglePadLoop(p.id);
-      loop.setAttribute('aria-pressed', padLoop.has(p.id));
+      togglePadLoop(id);
+      loop.setAttribute('aria-pressed', padLoop.has(id));
     });
 
     const slot = document.createElement('div');
@@ -79,27 +80,29 @@ function padEl(id) { return document.querySelector(`.pad[data-id="${id}"]`); }
 // --------------------------------------------------- antiphonal call/answer
 let antiphonal = false;
 const chains = new Map(); // baseId -> { remaining } answers still owed
-const baseId = (id) => id.replace(/_s$/, '');
-const counterpartId = (id) => (id.endsWith('_s') ? id.slice(0, -2) : id + '_s');
-const panFor = (id) => (antiphonal ? (id.endsWith('_s') ? 0.4 : -0.4) : 0);
-const sideFor = (id) => (antiphonal ? (id.endsWith('_s') ? 1 : -1) : 0);
-const padForBase = (base) =>
-  document.querySelector(`.pad[data-id="${base}"]`) || document.querySelector(`.pad[data-id="${base}_s"]`);
+const baseId = (id) => id.replace(/_[sj]$/, '');
+// Monks sing on the left. The selected treble choir answers on the right.
+const trebleSuffix = () => engine.choir === 'junior' ? '_j' : '_s';
+const counterpartId = (id) => id === baseId(id) ? id + trebleSuffix() : baseId(id);
+const sideFor = (id) => antiphonal ? (id === baseId(id) ? -1 : 1) : 0;
+const panFor = (id) => 0.4 * sideFor(id);
+const padForBase = (base) => padEl(base) || padEl(base + trebleSuffix());
 
-function togglePhrase(id) {
+function togglePhrase(id, repeat = false, performance = null) {
   if (engine.isPhrasePlaying(id)) {
     engine.stopPhrase(id);
     stopVerba(id);
     chains.delete(baseId(id));
     padEl(id)?.classList.remove('singing');
   } else {
-    // in antiphonal mode a latched pad ping-pongs between choirs instead of looping
-    const loop = padLoop.has(id) && !antiphonal;
-    const entry = engine.playPhrase(id, { loop, pan: panFor(id) });
+    const entry = engine.playPhrase(id, { repeat, pan: panFor(id), entry: performance?.get(id) });
     if (entry) startVerba(id, entry);
     padEl(id)?.classList.add('singing');
     if (antiphonal && engine.bank.phrases.has(counterpartId(id))) {
-      chains.set(baseId(id), { remaining: padLoop.has(id) ? Infinity : 1 });
+      chains.set(baseId(id), {
+        remaining: padLoop.has(id) ? Infinity : 1,
+        answer: performance?.get(counterpartId(id)),
+      });
     }
   }
 }
@@ -112,37 +115,37 @@ function answerPhrase(endedId) {
   if (!engine.bank.phrases.has(next)) { chains.delete(base); return; }
   c.remaining--;
   setTimeout(() => { // a breath between call and answer
-    if (!antiphonal || engine.isPhrasePlaying(next)) return;
-    const entry = engine.playPhrase(next, { pan: panFor(next) });
+    if (!antiphonal || chains.get(base) !== c || engine.isPhrasePlaying(next)) return;
+    const entry = engine.playPhrase(next, {
+      pan: panFor(next), repeat: c.remaining === Infinity, entry: c.answer,
+    });
+    c.answer = undefined;
     if (!entry) return;
     startVerba(next, entry);
     // the visible pad glows red when its own choir sings, gold when the far choir answers
     const pad = padForBase(base);
     if (pad) pad.classList.add(pad.dataset.id === next ? 'singing' : 'answering');
-  }, 700 + Math.random() * 600);
+  }, 800);
 }
 
 // --- spectral words, synced to each phrase's (tuning-adjusted) duration ---
-const verba = new Map(); // id -> { handle, interval }
+const verba = new Map(); // id -> { handle, timer }
 
 function startVerba(id, entry) {
   stopVerba(id);
-  const rate = Math.pow(2, engine.phraseCents(entry) / 1200);
-  const dur = entry.buffer.duration / rate;
-  const rec = { handle: scene.singWords(entry.latin, dur, sideFor(id)) };
-  if (padLoop.has(id) && !antiphonal) {
-    rec.interval = setInterval(() => {
-      if (engine.isPhrasePlaying(id)) rec.handle = scene.singWords(entry.latin, dur, sideFor(id));
-    }, dur * 1000);
-  }
+  const { delay, duration } = engine.activePhrases.get(id);
+  const rec = {};
+  const sing = () => { rec.handle = scene.singWords(entry.lyrics || entry.latin, duration, sideFor(id)); };
+  if (delay) rec.timer = setTimeout(sing, delay * 1000);
+  else sing();
   verba.set(id, rec);
 }
 
 function stopVerba(id) {
   const rec = verba.get(id);
   if (!rec) return;
-  scene.cancelWords(rec.handle);
-  clearInterval(rec.interval);
+  clearTimeout(rec.timer);
+  if (rec.handle) scene.cancelWords(rec.handle);
   verba.delete(id);
 }
 
@@ -150,14 +153,10 @@ function togglePadLoop(id) {
   if (padLoop.has(id)) {
     padLoop.delete(id);
     // if currently looping, let it finish this pass
-    const rec = engine.activePhrases.get(id);
-    if (rec) rec.src.loop = false;
     const c = chains.get(baseId(id));
     if (c) c.remaining = 0; // let the current exchange finish, then rest
   } else {
     padLoop.add(id);
-    const rec = engine.activePhrases.get(id);
-    if (rec && !antiphonal) rec.src.loop = true;
     // latching mid-antiphony makes the exchange perpetual
     if (antiphonal && (engine.isPhrasePlaying(id) || engine.isPhrasePlaying(counterpartId(id)))) {
       chains.set(baseId(id), { remaining: Infinity });
@@ -170,11 +169,12 @@ engine.onphraseend = (id) => {
   padForBase(baseId(id))?.classList.remove('answering');
   stopVerba(id);
   if (antiphonal) answerPhrase(id);
+  else if (padLoop.has(id) && padEl(id)) togglePhrase(id, true);
 };
 
 function buildAntiphonal() {
   $('#antiphonal').addEventListener('click', () => {
-    if (!antiphonal && !(engine.choirAvailable('monks') && engine.choirAvailable('sisters'))) {
+    if (!antiphonal && !engine.phrasesForChoir().some(p => engine.bank.phrases.has(counterpartId(p.id)))) {
       toast('Antiphony needs both choirs — generate the other bank first.');
       return;
     }
@@ -207,22 +207,70 @@ function silence(quiet = false) {
 
 // -------------------------------------------------------------------- choir
 
+function stopChants() {
+  chains.clear();
+  for (const id of [...engine.activePhrases.keys()]) {
+    engine.stopPhrase(id);
+    stopVerba(id);
+  }
+}
+
+function buildChantControls() {
+  bindSlider('#humanize', '#out-humanize', v => {
+    engine.humanize = v / 100;
+    return v + '%';
+  });
+
+  const buttons = document.querySelectorAll('.ensemble [data-size], [data-language]');
+  buttons.forEach(btn => btn.addEventListener('click', async () => {
+    const language = btn.dataset.language || engine.language;
+    const size = btn.dataset.size || engine.choirSize;
+    const languageChanged = language !== engine.language;
+    if (!languageChanged && size === engine.choirSize) return;
+    buttons.forEach(b => { b.disabled = true; });
+    toast(`Loading ${btn.textContent} chants…`, 60000);
+    try {
+      const phrases = await engine.phrasesIn(language, size);
+      // Size changes take effect at the next entrance, including latched pads.
+      if (languageChanged) stopChants();
+      engine.bank.phrases = phrases;
+      engine.language = language;
+      engine.choirSize = size;
+      if (vespers) vespers.lastSize = null;
+      buttons.forEach(b => {
+        const active = b.dataset.language === language || b.dataset.size === size;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', active);
+      });
+      if (languageChanged) {
+        $('#singing-size').textContent = '';
+        buildPads();
+      }
+      toast(engine.activePhrases.size ? `${btn.textContent} on the next phrase.` : `${btn.textContent} chants ready.`);
+    } catch (err) {
+      console.warn(err);
+      toast(`Couldn’t load ${btn.textContent} chants. Try again.`);
+    } finally {
+      buttons.forEach(b => { b.disabled = false; });
+    }
+  }));
+}
+
 function buildChoir() {
   document.querySelectorAll('[data-choir-btn]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const choir = btn.dataset.choirBtn;
       if (choir === engine.choir) return;
       if (!engine.choirAvailable(choir) && choir !== 'monks') {
-        toast('The sisters have not been given voices yet — run the generator.');
+        toast(`${btn.textContent} voices are unavailable.`);
         return;
       }
       document.querySelectorAll('[data-choir-btn]').forEach((b) => b.classList.toggle('active', b === btn));
-      // let sounding phrases fade out; their pads are about to be replaced
-      chains.clear();
-      for (const id of [...engine.activePhrases.keys()]) { engine.stopPhrase(id); stopVerba(id); }
+      stopChants();
+      $('#singing-size').textContent = '';
       engine.setChoir(choir);
       buildPads();
-      toast(choir === 'sisters' ? 'The sisters and children take the choir.' : 'The brothers take the choir.');
+      toast(`${btn.textContent} now singing.`);
     });
   });
 }
@@ -395,7 +443,8 @@ function buildRecorder() {
 // -------------------------------------------------------- vespers (self-sing)
 
 function startVespers() {
-  vespers = { timers: [] };
+  const session = { timers: [], lastSize: null, previousSize: null };
+  vespers = session;
   $('#vespers-mode').classList.add('active');
   toast('The schola sings by itself. Play a chant or adjust the drone to take over.');
 
@@ -403,19 +452,45 @@ function startVespers() {
 
   const later = (fn, ms) => { const t = setTimeout(fn, ms); vespers.timers.push(t); };
 
-  const singNext = () => {
+  const singNext = async () => {
     if (!vespers) return;
-    const ids = engine.phrasesForChoir().map((p) => p.id).filter((id) => !engine.isPhrasePlaying(id));
+    const ids = engine.phrasesForChoir().map(p => p.id).filter(id =>
+      !engine.isPhrasePlaying(id) && (!antiphonal || !engine.isPhrasePlaying(counterpartId(id))));
     if (ids.length) {
       const id = ids[Math.floor(Math.random() * ids.length)];
-      // occasionally let a phrase carry organum
-      if (Math.random() < 0.25 && !engine.organum.fifth) {
-        toggleOrganum('fifth', '#org-5');
-        later(() => { if (vespers && engine.organum.fifth) toggleOrganum('fifth', '#org-5'); }, 20000);
+      const vary = $('#vary-size').checked;
+      const { choirSize, language, choir } = engine;
+      // Use all three sizes before returning to the first.
+      const sizes = ['solo', 'small', 'full'].filter(s =>
+        s !== session.lastSize && s !== session.previousSize);
+      const size = vary && session.lastSize ? sizes[Math.floor(Math.random() * sizes.length)] : choirSize;
+      const answer = antiphonal ? counterpartId(id) : null;
+      let performance = engine.bank.phrases;
+      if (size !== choirSize) {
+        try {
+          // Fetch only this phrase and its answer, never two more full banks.
+          performance = await engine.phrasesIn(language, size, answer ? [id, answer] : [id]);
+        } catch (err) {
+          console.warn('Could not load alternate choir size', err);
+        }
+        if (vespers !== session) return;
+        if (choir !== engine.choir || language !== engine.language || choirSize !== engine.choirSize ||
+            vary !== $('#vary-size').checked || !!answer !== antiphonal || engine.isPhrasePlaying(id)) {
+          later(singNext, 250);
+          return;
+        }
       }
-      togglePhrase(id);
+      session.previousSize = session.lastSize;
+      session.lastSize = performance.get(id).size || choirSize;
+      $('#singing-size').textContent = vary ? 'Now singing · ' + session.lastSize : '';
+      togglePhrase(id, false, performance);
+      const callDuration = engine.activePhrases.get(id).duration;
+      const reply = performance.get(answer);
+      const replyDuration = reply ? 0.8 + (reply.end_s - reply.start_s) / 2 ** (engine.phraseCents(reply) / 1200) : 0;
+      later(singNext, (callDuration + replyDuration + 1 + Math.random() * 3) * 1000);
+    } else {
+      later(singNext, 2000);
     }
-    later(singNext, 6000 + Math.random() * 9000);
   };
   later(singNext, 2500);
 
@@ -432,9 +507,14 @@ function stopVespers() {
   vespers.timers.forEach(clearTimeout);
   vespers = null;
   $('#vespers-mode').classList.remove('active');
+  $('#singing-size').textContent = '';
 }
 
 function buildVespers() {
+  $('#vary-size').addEventListener('change', () => {
+    if (vespers) vespers.lastSize = null;
+    $('#singing-size').textContent = '';
+  });
   $('#vespers-mode').addEventListener('click', () => (vespers ? stopVespers() : startVespers()));
   // Scrolling across the instrument should leave the performance running.
   $('#pads').addEventListener('click', (e) => {
@@ -504,6 +584,7 @@ async function enter() {
 
   buildPads();
   buildChoir();
+  buildChantControls();
   buildAntiphonal();
   buildDroneControls();
   buildConsole();

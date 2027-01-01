@@ -117,8 +117,11 @@ export class Engine {
     this.organum = { fifth: false, octaveUp: false };
     this.padTranspose = 0;     // semitones
     this.tuneChants = true;    // pull each phrase's cadence onto the ison's pitch class
-    this.choir = 'monks';      // which voice bank sings: 'monks' | 'sisters'
-    this.activePhrases = new Map();  // id -> { sources, stopFns }
+    this.language = 'la';
+    this.choir = 'monks';      // which voice bank sings: 'monks' | 'sisters' | 'junior'
+    this.choirSize = 'small';
+    this.humanize = 0.45;
+    this.activePhrases = new Map();
     this.ambience = new Map();       // id -> { source, gain }
     this.onvoices = null;            // callback(count) for the scene
   }
@@ -211,6 +214,31 @@ export class Engine {
 
   // ------------------------------------------------------------- bank loading
 
+  async loadSamples(entries, map) {
+    // Decode without waiting for the live audio device to start.
+    const decoder = new OfflineAudioContext(2, 1, this.ctx.sampleRate);
+    await Promise.all(entries.map(async (entry) => {
+      try {
+        const res = await fetch('samples/' + entry.file);
+        if (!res.ok) throw new Error(res.statusText);
+        const buffer = await decoder.decodeAudioData(await res.arrayBuffer());
+        map.set(entry.id, { ...entry, buffer });
+      } catch (e) {
+        console.warn('Failed to load', entry.file, e);
+      }
+    }));
+  }
+
+  async phrasesIn(language, size, ids = null) {
+    // Keep the current pads playable until the whole replacement bank is ready.
+    const entries = (this.bank.manifest?.phrases || []).filter(p =>
+      (p.language || 'la') === language && p.size === size && (!ids || ids.includes(p.id)));
+    const phrases = new Map();
+    await this.loadSamples(entries, phrases);
+    if (!entries.length || phrases.size !== (ids?.length ?? entries.length)) throw new Error('Incomplete chant bank');
+    return phrases;
+  }
+
   async loadBank(makePlaceholders) {
     const bank = { phrases: new Map(), drones: new Map(), sfx: new Map(), manifest: null };
     let manifest = null;
@@ -221,23 +249,10 @@ export class Engine {
 
     if (manifest) {
       bank.manifest = manifest;
-      // decode on an OfflineAudioContext: it needs no audio device, so loading
-      // can't stall when the main context's rendering thread isn't running yet
-      const decoder = new OfflineAudioContext(2, 1, this.ctx.sampleRate);
-      const load = async (entry, map, extra = {}) => {
-        try {
-          const res = await fetch('samples/' + entry.file);
-          const arr = await res.arrayBuffer();
-          const buf = await decoder.decodeAudioData(arr);
-          map.set(entry.id, { ...entry, ...extra, buffer: buf });
-        } catch (e) {
-          console.warn('Failed to load', entry.file, e);
-        }
-      };
       await Promise.all([
-        ...(manifest.phrases || []).map((p) => load(p, bank.phrases)),
-        ...(manifest.drones || []).map((d) => load(d, bank.drones)),
-        ...(manifest.sfx || []).map((s) => load(s, bank.sfx)),
+        this.loadSamples((manifest.phrases || []).filter(p => (p.language || 'la') === 'la' && p.size === this.choirSize), bank.phrases),
+        this.loadSamples(manifest.drones || [], bank.drones),
+        this.loadSamples(manifest.sfx || [], bank.sfx),
       ]);
     }
 
@@ -495,26 +510,37 @@ export class Engine {
 
   // ------------------------------------------------------------------ phrases
 
-  playPhrase(id, { loop = false, pan = 0 } = {}) {
-    const entry = this.bank.phrases.get(id);
+  playPhrase(id, { pan = 0, repeat = false, entry = this.bank.phrases.get(id) } = {}) {
     if (!entry) return null;
     this.stopPhrase(id, true);
 
     const src = this.ctx.createBufferSource();
     src.buffer = entry.buffer;
-    src.loop = loop;
     src.detune.value = this.phraseCents(entry);
     const g = this.ctx.createGain();
+    // Each repetition gets a new breath and dynamic contour. Keep pitch,
+    // playback rate and the first manual attack independent of Humanize.
+    const amount = repeat ? this.humanize : 0;
+    const delay = Math.random() * 0.85 * amount;
+    const start = this.now() + delay;
+    const offset = entry.start_s ?? 0;
+    const length = (entry.end_s ?? entry.buffer.duration) - offset;
+    const duration = length / Math.pow(2, src.detune.value / 1200);
+    const level = 0.95 * (entry.gain ?? 1);
+    const variation = () => level * (1 + amount * (Math.random() - 0.5) * 0.48);
     g.gain.value = 0;
-    g.gain.setTargetAtTime(0.95, this.now(), 0.03);
+    g.gain.setTargetAtTime(variation(), start, 0.03);
+    if (amount) {
+      g.gain.setTargetAtTime(variation(), start + duration * 0.25, 0.65);
+      g.gain.setTargetAtTime(variation(), start + duration * 0.6, 0.55);
+    }
     const panner = this.ctx.createStereoPanner();
     panner.pan.value = pan;
-    src.connect(g);
-    g.connect(panner);
+    src.connect(g).connect(panner);
     panner.connect(this.voiceBus);
     if (this.workletOk) panner.connect(this.orgSend);
 
-    const rec = { src, gain: g, loop, entry };
+    const rec = { src, gain: g, entry, delay, duration };
     this.activePhrases.set(id, rec);
     src.onended = () => {
       if (this.activePhrases.get(id) === rec) {
@@ -522,10 +548,11 @@ export class Engine {
         this._notifyVoices();
         if (this.onphraseend) this.onphraseend(id);
       }
+      src.disconnect();
       g.disconnect();
       panner.disconnect();
     };
-    src.start();
+    src.start(start, offset, length);
     this._notifyVoices();
     return entry;
   }
@@ -535,6 +562,7 @@ export class Engine {
     if (!rec) return;
     this.activePhrases.delete(id);
     const fade = immediate ? 0.02 : 0.15;
+    rec.gain.gain.cancelScheduledValues(this.now());
     rec.gain.gain.setTargetAtTime(0, this.now(), fade);
     const src = rec.src;
     setTimeout(() => { try { src.stop(); } catch (_) {} }, fade * 6000);
@@ -570,7 +598,7 @@ export class Engine {
     src.start();
   }
 
-  static AMB_GAIN = { thunder: 1.9, wind: 1.2 }; // quieter sources get makeup gain
+  static AMB_GAIN = { thunder: 1.9 }; // the continuous beds are level-matched
 
   setAmbience(id, level) { // level 0..1
     let a = this.ambience.get(id);

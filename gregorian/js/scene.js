@@ -53,17 +53,17 @@ export class Scene {
     document.documentElement.style.setProperty('--venue', v.toFixed(3));
   }
 
-  // Spectral Latin: the words of a phrase drift up through the nave, timed
+  // Spectral words: the words of a phrase drift up through the nave, timed
   // across the phrase's sung duration. Returns a handle for cancelWords().
-  // side: -1 words drift on the left (monks), +1 on the right (sisters), 0 full nave
-  singWords(latin, durationS, side = 0) {
+  // side: -1 words drift on the left (monks), +1 on the right (trebles), 0 full nave
+  singWords(lyrics, durationS, side = 0) {
     let layer = document.getElementById('verba');
     if (!layer) { // stale cached markup — build the layer ourselves
       layer = document.createElement('div');
       layer.id = 'verba';
       document.getElementById('scene')?.appendChild(layer);
     }
-    const words = (latin || '').replace(/[.,;:]/g, '').split(/\s+/).filter(Boolean);
+    const words = (lyrics || '').replace(/[.,;:]/g, '').split(/\s+/).filter(Boolean);
     if (!layer || !words.length) return null;
     const windowS = Math.max(2, durationS * 0.82);
     const handle = { timers: [] };
